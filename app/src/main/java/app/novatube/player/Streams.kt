@@ -3,6 +3,7 @@ package app.novatube.player
 import app.novatube.data.Store
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
+import org.schabi.newpipe.extractor.stream.Frameset
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamType
 import org.schabi.newpipe.extractor.stream.SubtitlesStream
@@ -23,6 +24,7 @@ class PlaybackPlan(
     val hlsUrl: String?,
     val subtitles: List<SubtitleOption>,
     val isLive: Boolean,
+    val previews: Frameset?,
 )
 
 object Streams {
@@ -140,7 +142,16 @@ object Streams {
             hlsUrl = hlsUrl,
             subtitles = subtitles,
             isLive = info.streamType == StreamType.LIVE_STREAM,
+            previews = pickPreviews(info),
         )
+    }
+
+    /** Vorschaubilder fürs Spulen: bevorzugt Bilder um 160–320 px Breite. */
+    private fun pickPreviews(info: StreamInfo): Frameset? {
+        val sets = (info.previewFrames ?: emptyList()).filter { it.urls.isNotEmpty() && it.durationPerFrame > 0 }
+        if (sets.isEmpty()) return null
+        val sorted = sets.sortedBy { it.frameWidth }
+        return sorted.firstOrNull { it.frameWidth >= 160 } ?: sorted.last()
     }
 
     /** Höchste Auflösung, die nicht über [maxHeight] liegt; sonst die niedrigste vorhandene. */

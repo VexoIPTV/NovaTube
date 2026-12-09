@@ -133,6 +133,15 @@ class PlayerController(context: Context) {
     var notice by mutableStateOf<String?>(null)
         private set
 
+    /** Bildrate des laufenden Videos (0, solange unbekannt); für die automatische Bildrate. */
+    var videoFrameRate by mutableFloatStateOf(0f)
+        private set
+
+    /** Nur Ton: das Bild wird abgeschaltet (spart Daten und Akku). */
+    var audioOnly by mutableStateOf(false)
+        private set
+    private var inBackground = false
+
     /** Zeitpunkt (SystemClock.elapsedRealtime), zu dem der Schlaf-Timer die Wiedergabe anhält; 0 = aus. */
     var sleepEndsAt by mutableLongStateOf(0L)
         private set
@@ -567,6 +576,24 @@ class PlayerController(context: Context) {
         pendingSubtitle = null
     }
 
+    fun setAudioOnly(on: Boolean) {
+        audioOnly = on
+        applyVideoSwitch()
+    }
+
+    /** Die App ist im Hintergrund: das Bild wird abgeschaltet, der Ton läuft weiter. */
+    fun setInBackground(on: Boolean) {
+        inBackground = on
+        applyVideoSwitch()
+    }
+
+    private fun applyVideoSwitch() {
+        val off = audioOnly || inBackground
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, off)
+            .build()
+    }
+
     fun togglePlay() {
         if (ended || player.playbackState == Player.STATE_ENDED) {
             player.seekTo(0L)
@@ -667,6 +694,8 @@ class PlayerController(context: Context) {
         val d = player.duration
         durationMs = if (d == C.TIME_UNSET) 0L else d
         bufferedMs = player.bufferedPosition.coerceAtLeast(0L)
+        val fps = player.videoFormat?.frameRate ?: 0f
+        if (fps > 0f && fps != videoFrameRate) videoFrameRate = fps
         checkSponsor()
         checkSleep()
         if (notice != null && SystemClock.uptimeMillis() > noticeUntil) notice = null

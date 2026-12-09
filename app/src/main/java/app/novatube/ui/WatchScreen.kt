@@ -62,6 +62,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import android.app.Activity
+import android.content.Intent
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -74,11 +77,25 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import app.novatube.data.Fmt
+import coil.Coil
+import coil.request.ImageRequest
+import android.graphics.drawable.BitmapDrawable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import org.schabi.newpipe.extractor.stream.Frameset
 import app.novatube.data.SponsorBlock
 import app.novatube.data.Store
 import app.novatube.data.VideoItem
 import app.novatube.data.YouTubeRepo
 import app.novatube.player.Chapter
+import app.novatube.player.FrameRate
+import app.novatube.player.PlaybackService
 import app.novatube.player.PlayerController
 import app.novatube.player.PlaybackPlan
 import kotlinx.coroutines.delay
@@ -173,7 +190,13 @@ fun WatchScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 controller.saveProgress()
-                controller.pause()
+                if (Store.backgroundPlay && controller.isPlaying) {
+                    controller.setInBackground(true)
+                } else {
+                    controller.pause()
+                }
+            } else if (event == Lifecycle.Event.ON_START) {
+                controller.setInBackground(false)
             }
         }
         owner?.lifecycle?.addObserver(observer)
@@ -185,6 +208,30 @@ fun WatchScreen(
     }
 
     LaunchedEffect(retryKey) { controller.load(video) }
+
+    // Hintergrund-Wiedergabe: ein Dienst hält die App am Leben, solange diese Ansicht offen ist.
+    val backgroundPlay = Store.backgroundPlay
+    DisposableEffect(backgroundPlay) {
+        val intent = Intent(context, PlaybackService::class.java)
+        if (backgroundPlay) {
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (e: Exception) {
+                // Dienst darf gerade nicht starten; die Wiedergabe läuft trotzdem im Vordergrund
+            }
+        }
+        onDispose { context.stopService(intent) }
+    }
+
+    // Automatische Bildrate: Fernseher auf die Bildrate des Videos stellen.
+    val activity = context as? Activity
+    val frameRate = controller.videoFrameRate
+    LaunchedEffect(frameRate, Store.autoFrameRate) {
+        if (Store.autoFrameRate && frameRate > 0f) FrameRate.apply(activity, frameRate)
+    }
+    DisposableEffect(Unit) {
+        onDispose { FrameRate.reset(activity) }
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -440,8 +487,28 @@ fun WatchScreen(
             update = {
                 it.keepScreenOn = true
                 it.subtitleView?.setFractionalTextSize(0.06f * Store.subtitleScale / 100f)
+                it.resizeMode = when (Store.aspectMode) {
+                    1 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    2 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                    else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                }
             },
         )
+
+        if (controller.audioOnly) {
+            Thumb(
+                video.thumbnail,
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = 0.35f },
+            )
+            Text(
+                "Nur Ton",
+                style = Type.screenTitle,
+                color = Pal.Text,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
 
         // Beim Laden: Vorschaubild, Titel und Spinner.
         if (loading) {
@@ -677,6 +744,17 @@ private fun ControlsOverlay(
             }
         }
 
+        // Vorschaubild beim Spulen
+        val previews = plan?.previews
+        if (scrub != null && previews != null && duration > 0L && !controller.isLive) {
+            SeekPreview(
+                frames = previews,
+                positionMs = scrub,
+                durationMs = duration,
+                modifier = Modifier.align(Alignment.BottomStart),
+            )
+        }
+
         // Fußzeile
         Column(
             Modifier
@@ -757,6 +835,70 @@ private fun ControlsOverlay(
                 Spacer(Modifier.width(8.dp))
                 NovaButton("Mehr", { onOpenPanel(Panel.More) })
             }
+        }
+    }
+}
+
+/** Kleines Vorschaubild über der Suchleiste, solange gespult wird. */
+@Composable
+private fun SeekPreview(
+    frames: Frameset,
+    positionMs: Long,
+    durationMs: Long,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val cache = remember(frames) { mutableStateMapOf<String, ImageBitmap>() }
+    val bounds = remember(positionMs / 500L, frames) {
+        try {
+            frames.getFrameBoundsAt(positionMs)
+        } catch (e: Exception) {
+            null
+        }
+    }
+    val pageUrl = if (bounds != null && bounds.size >= 5) frames.urls.getOrNull(bounds[0]) else null
+    LaunchedEffect(pageUrl) {
+        if (pageUrl != null && !cache.containsKey(pageUrl)) {
+            val request = ImageRequest.Builder(context).data(pageUrl).allowHardware(false).build()
+            val result = Coil.imageLoader(context).execute(request)
+            val bitmap = (result.drawable as? BitmapDrawable)?.bitmap
+            if (bitmap != null) cache[pageUrl] = bitmap.asImageBitmap()
+        }
+    }
+
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .padding(start = 48.dp, end = 48.dp, bottom = 150.dp),
+    ) {
+        val barWidth = maxWidth
+        val previewWidth = 210.dp
+        val ratio = frames.frameWidth.toFloat() / frames.frameHeight.coerceAtLeast(1)
+        val previewHeight = previewWidth / ratio
+        val fraction = (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+        val x = (barWidth * fraction - previewWidth / 2).coerceIn(0.dp, (barWidth - previewWidth).coerceAtLeast(0.dp))
+        Column(Modifier.offset(x = x), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier
+                    .size(previewWidth, previewHeight)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.Black)
+                    .border(2.dp, Color.White, RoundedCornerShape(8.dp)),
+            ) {
+                val image = if (pageUrl != null) cache[pageUrl] else null
+                if (image != null && bounds != null) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        drawImage(
+                            image,
+                            srcOffset = IntOffset(bounds[1], bounds[2]),
+                            srcSize = IntSize(bounds[3] - bounds[1], bounds[4] - bounds[2]),
+                            dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(Fmt.clock(positionMs), style = Type.meta, color = Pal.Text)
         }
     }
 }
@@ -1013,6 +1155,23 @@ private fun SidePanel(
                         )
                     }
                     item { PanelItem("Zu Playlist hinzufügen …", false, { onSwitch(Panel.Playlists) }, null) }
+                    item {
+                        PanelItem(
+                            "Nur Ton",
+                            controller.audioOnly,
+                            { controller.setAudioOnly(!controller.audioOnly) },
+                            null,
+                        )
+                    }
+                    item {
+                        val names = listOf("Einpassen", "Zoom (zuschneiden)", "Strecken")
+                        PanelItem(
+                            "Bildformat: " + names[Store.aspectMode.coerceIn(0, 2)],
+                            false,
+                            { Store.setAspectMode((Store.aspectMode + 1) % 3) },
+                            null,
+                        )
+                    }
                     item {
                         PanelItem(
                             "Schlaf-Timer" + if (controller.sleepEndsAt > 0L) " · " + sleepText(controller.sleepLeftMs) else "",

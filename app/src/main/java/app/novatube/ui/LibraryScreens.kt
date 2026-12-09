@@ -308,6 +308,22 @@ fun SettingsScreen() {
         }
         item {
             SettingRow(
+                title = "Hintergrund-Wiedergabe",
+                subtitle = "Ton läuft weiter, wenn du mit der Home-Taste die App verlässt (z. B. für Musik).",
+                value = if (Store.backgroundPlay) "An" else "Aus",
+                onClick = { Store.setBackgroundPlay(!Store.backgroundPlay) },
+            )
+        }
+        item {
+            SettingRow(
+                title = "Automatische Bildrate",
+                subtitle = "Stellt den Fernseher auf die Bildrate des Videos (24/25/30/50/60 Hz). Der Bildschirm kann dabei kurz schwarz werden.",
+                value = if (Store.autoFrameRate) "An" else "Aus",
+                onClick = { Store.setAutoFrameRate(!Store.autoFrameRate) },
+            )
+        }
+        item {
+            SettingRow(
                 title = "Untertitelgröße",
                 subtitle = "Größe des Untertiteltexts im Player.",
                 value = "${Store.subtitleScale} %",

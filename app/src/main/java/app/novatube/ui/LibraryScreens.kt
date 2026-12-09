@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.novatube.data.ChannelItem
+import app.novatube.data.SponsorBlock
 import app.novatube.data.Store
 import app.novatube.data.VideoItem
 import app.novatube.data.YouTubeRepo
@@ -213,6 +214,8 @@ private fun heightLabel(h: Int): String = if (h >= 2160) "4K (2160p)" else "${h}
 
 private val subtitleScales = listOf(75, 100, 125, 150, 200)
 
+private val codecLabels = listOf("H.264 zuerst (am kompatibelsten)", "VP9 zuerst (effizienter)", "AV1 zuerst (sparsam, neuere Geräte)")
+
 @Composable
 fun SettingsScreen() {
     val firstFocus = remember { FocusRequester() }
@@ -252,11 +255,40 @@ fun SettingsScreen() {
         }
         item {
             SettingRow(
+                title = "Videoformat",
+                subtitle = "Bei ruckelnden Videos H.264 wählen. Formate, die das Gerät nicht kann, werden nicht angeboten.",
+                value = codecLabels[Store.codecPreference.coerceIn(0, 2)],
+                onClick = { Store.setCodecPreference((Store.codecPreference + 1) % 3) },
+            )
+        }
+        item {
+            SettingRow(
+                title = "Shorts ausblenden",
+                subtitle = "Versteckt Shorts in Suche, Kanälen und Vorschlägen.",
+                value = if (Store.hideShorts) "An" else "Aus",
+                onClick = { Store.setHideShorts(!Store.hideShorts) },
+            )
+        }
+        item {
+            SettingRow(
                 title = "SponsorBlock",
                 subtitle = "Überspringt automatisch Sponsorenblöcke, Eigenwerbung, Intros und Abspänne.",
                 value = if (Store.sponsorBlock) "An" else "Aus",
                 onClick = { Store.setSponsorBlock(!Store.sponsorBlock) },
             )
+        }
+        if (Store.sponsorBlock) {
+            SponsorBlock.allCategories.forEach { category ->
+                item {
+                    val on = category in Store.sponsorCategories()
+                    SettingRow(
+                        title = "   · " + SponsorBlock.label(category),
+                        subtitle = null,
+                        value = if (on) "Überspringen" else "Aus",
+                        onClick = { Store.setSponsorCategory(category, !on) },
+                    )
+                }
+            }
         }
         item {
             SettingRow(
@@ -325,7 +357,7 @@ fun SettingsScreen() {
 @Composable
 private fun SettingRow(
     title: String,
-    subtitle: String,
+    subtitle: String?,
     value: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -345,8 +377,10 @@ private fun SettingRow(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(title, style = Type.button, color = Pal.Text)
-                Spacer(Modifier.height(2.dp))
-                Text(subtitle, style = Type.meta, color = Pal.TextDim)
+                if (subtitle != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(subtitle, style = Type.meta, color = Pal.TextDim)
+                }
             }
             Text(value, style = Type.button, color = Pal.AccentSoft)
         }

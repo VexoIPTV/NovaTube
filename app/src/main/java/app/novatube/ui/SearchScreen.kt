@@ -58,6 +58,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.novatube.data.ChannelItem
 import app.novatube.data.Entry
+import app.novatube.data.PlaylistItem
 import app.novatube.data.SearchKind
 import app.novatube.data.Store
 import app.novatube.data.VideoItem
@@ -155,6 +156,7 @@ fun SearchScreen(
     vm: SearchViewModel,
     onOpenVideo: (VideoItem) -> Unit,
     onOpenChannel: (ChannelItem) -> Unit,
+    onOpenPlaylist: (PlaylistItem) -> Unit,
 ) {
     val fieldFocus = remember { FocusRequester() }
     val restoreFocus = remember { FocusRequester() }
@@ -249,6 +251,7 @@ fun SearchScreen(
                     onFocused = { focusedOnce = true },
                     onOpenVideo = onOpenVideo,
                     onOpenChannel = onOpenChannel,
+                    onOpenPlaylist = onOpenPlaylist,
                 )
             }
         }
@@ -262,6 +265,7 @@ private fun ResultsGrid(
     onFocused: () -> Unit,
     onOpenVideo: (VideoItem) -> Unit,
     onOpenChannel: (ChannelItem) -> Unit,
+    onOpenPlaylist: (PlaylistItem) -> Unit,
 ) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 214.dp),
@@ -289,6 +293,21 @@ private fun ResultsGrid(
                     channel = entry,
                     onClick = { onOpenChannel(entry) },
                     modifier = Modifier.fillMaxWidth(),
+                    onFocusChange = { focused ->
+                        if (focused) {
+                            vm.lastIndex = index
+                            onFocused()
+                        }
+                    },
+                )
+                is PlaylistItem -> PlaylistCardView(
+                    title = entry.name,
+                    subtitle = entry.uploader ?: "Playlist",
+                    thumbnail = entry.thumbnail,
+                    count = entry.count,
+                    onClick = { onOpenPlaylist(entry) },
+                    modifier = Modifier.fillMaxWidth(),
+                    focusRequester = if (index == vm.lastIndex) restoreFocus else null,
                     onFocusChange = { focused ->
                         if (focused) {
                             vm.lastIndex = index
@@ -332,12 +351,13 @@ private fun RecentSearches(vm: SearchViewModel) {
 }
 
 @Composable
-private fun SearchField(
+fun SearchField(
     value: String,
     onValueChange: (String) -> Unit,
     onSearch: () -> Unit,
     focusRequester: FocusRequester,
     modifier: Modifier = Modifier,
+    placeholder: String = "Videos, Kanäle, Musik suchen …",
 ) {
     var focused by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -365,7 +385,7 @@ private fun SearchField(
         Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (value.isEmpty()) {
-                Text("Videos, Kanäle, Musik suchen …", style = Type.field, color = Pal.TextDim)
+                Text(placeholder, style = Type.field, color = Pal.TextDim)
             }
             BasicTextField(
                 value = value,

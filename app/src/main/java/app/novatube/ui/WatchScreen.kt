@@ -83,7 +83,7 @@ import app.novatube.player.PlayerController
 import app.novatube.player.PlaybackPlan
 import kotlinx.coroutines.delay
 
-private enum class Panel { Quality, Speed, Subtitles, Related, More, Chapters, Sleep, Info }
+private enum class Panel { Quality, Speed, Subtitles, Related, More, Chapters, Sleep, Info, Playlists }
 
 private val sleepOptions = listOf(0, 15, 30, 45, 60, 90)
 
@@ -126,6 +126,7 @@ private suspend fun FocusRequester.requestWhenReady() {
 @Composable
 fun WatchScreen(
     video: VideoItem,
+    queue: List<VideoItem>?,
     onBack: () -> Unit,
     onOpenVideo: (VideoItem) -> Unit,
     onOpenChannel: (String) -> Unit,
@@ -159,7 +160,10 @@ fun WatchScreen(
     val related = remember(plan) {
         if (plan != null) YouTubeRepo.related(plan.info) else emptyList()
     }
-    val next = related.firstOrNull()
+    val queueIndex = remember(queue, video) { queue?.indexOfFirst { it.id == video.id } ?: -1 }
+    val queueNext = if (queue != null && queueIndex >= 0) queue.getOrNull(queueIndex + 1) else null
+    val queuePrevious = if (queue != null && queueIndex > 0) queue.getOrNull(queueIndex - 1) else null
+    val next = queueNext ?: if (queue != null && queueIndex >= 0) null else related.firstOrNull()
     val showNext = ended && error == null && Store.autoplay && next != null && !cancelNext && plan?.isLive != true
 
     // ---------- Lebenszyklus ----------
@@ -342,6 +346,10 @@ fun WatchScreen(
                 if (down && next != null) onOpenVideo(next)
                 return true
             }
+            AKeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                if (down && queuePrevious != null) onOpenVideo(queuePrevious)
+                return true
+            }
             AKeyEvent.KEYCODE_CHANNEL_UP -> {
                 if (down) {
                     controller.seekChapter(true)
@@ -505,6 +513,7 @@ fun WatchScreen(
         ) {
             SidePanel(
                 kind = lastPanel,
+                video = video,
                 controller = controller,
                 related = related,
                 onClose = { closePanel() },
@@ -860,6 +869,7 @@ private fun SeekBar(
 @Composable
 private fun SidePanel(
     kind: Panel,
+    video: VideoItem,
     controller: PlayerController,
     related: List<VideoItem>,
     onClose: () -> Unit,
@@ -880,6 +890,7 @@ private fun SidePanel(
         Panel.Chapters -> "Kapitel"
         Panel.Sleep -> "Schlaf-Timer"
         Panel.Info -> "Statistik"
+        Panel.Playlists -> "Zu Playlist hinzufügen"
     }
 
     val startIndex = when (kind) {
@@ -890,7 +901,7 @@ private fun SidePanel(
             if (label == null) 0 else (plan?.subtitles?.indexOfFirst { it.label == label } ?: -1) + 1
         }
         Panel.Chapters -> controller.chapters.indexOf(controller.currentChapter).coerceAtLeast(0)
-        Panel.Sleep, Panel.Related, Panel.More, Panel.Info -> 0
+        Panel.Sleep, Panel.Related, Panel.More, Panel.Info, Panel.Playlists -> 0
     }
 
     LaunchedEffect(kind) {
@@ -988,17 +999,61 @@ private fun SidePanel(
                     if (hasChapters) {
                         item { PanelItem("Kapitel", false, { onSwitch(Panel.Chapters) }, initial) }
                     }
+                    val saved = video.copy(id = video.id.ifBlank { YouTubeRepo.videoIdOf(video.url) })
+                    item {
+                        val inLater = Store.inPlaylist(Store.LATER_ID, saved.id)
+                        PanelItem(
+                            if (inLater) "Aus „Später ansehen“ entfernen" else "Zu „Später ansehen“ hinzufügen",
+                            inLater,
+                            {
+                                val added = Store.togglePlaylistVideo(Store.LATER_ID, saved)
+                                controller.announce(if (added) "Zu „Später ansehen“ hinzugefügt" else "Aus „Später ansehen“ entfernt")
+                            },
+                            if (hasChapters) null else initial,
+                        )
+                    }
+                    item { PanelItem("Zu Playlist hinzufügen …", false, { onSwitch(Panel.Playlists) }, null) }
                     item {
                         PanelItem(
                             "Schlaf-Timer" + if (controller.sleepEndsAt > 0L) " · " + sleepText(controller.sleepLeftMs) else "",
                             controller.sleepEndsAt > 0L,
                             { onSwitch(Panel.Sleep) },
-                            if (hasChapters) null else initial,
+                            null,
                         )
                     }
                     item { PanelItem("Statistik und Ladeprotokoll", false, { onSwitch(Panel.Info) }, null) }
                     if (!channelUrl.isNullOrBlank()) {
                         item { PanelItem("Zum Kanal", false, { onOpenChannel(channelUrl) }, null) }
+                    }
+                }
+                Panel.Playlists -> {
+                    val saved = video.copy(id = video.id.ifBlank { YouTubeRepo.videoIdOf(video.url) })
+                    val all = Store.playlists.toList()
+                    itemsIndexed(all) { index, playlist ->
+                        val contained = playlist.videos.any { it.id == saved.id }
+                        PanelItem(
+                            text = playlist.name,
+                            selected = contained,
+                            onClick = {
+                                val added = Store.togglePlaylistVideo(playlist.id, saved)
+                                controller.announce(
+                                    if (added) "Zu „${playlist.name}“ hinzugefügt" else "Aus „${playlist.name}“ entfernt",
+                                )
+                            },
+                            focusRequester = if (index == 0) initial else null,
+                        )
+                    }
+                    item {
+                        PanelItem(
+                            text = "+ Neue Playlist",
+                            selected = false,
+                            onClick = {
+                                val created = Store.createPlaylist()
+                                Store.togglePlaylistVideo(created.id, saved)
+                                controller.announce("Zu „${created.name}“ hinzugefügt")
+                            },
+                            focusRequester = null,
+                        )
                     }
                 }
                 Panel.Chapters -> {

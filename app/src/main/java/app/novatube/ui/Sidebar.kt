@@ -43,6 +43,7 @@ enum class Tab(val title: String) {
     Home("Start"),
     Search("Suche"),
     Subs("Abos"),
+    Playlists("Playlists"),
     History("Verlauf"),
     Settings("Einstellungen"),
 }
@@ -161,6 +162,7 @@ private fun TabIcon(tab: Tab, tint: Color) {
         Tab.Home -> Icon(Icons.Filled.Home, contentDescription = null, modifier = size, tint = tint)
         Tab.Search -> Icon(Icons.Filled.Search, contentDescription = null, modifier = size, tint = tint)
         Tab.Subs -> Icon(Icons.Filled.Favorite, contentDescription = null, modifier = size, tint = tint)
+        Tab.Playlists -> ListGlyph(tint, size)
         Tab.History -> ClockGlyph(tint, size)
         Tab.Settings -> Icon(Icons.Filled.Settings, contentDescription = null, modifier = size, tint = tint)
     }

@@ -41,11 +41,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import app.novatube.data.ChannelPage
+import app.novatube.data.Entry
+import app.novatube.data.PlaylistItem
 import app.novatube.data.Fmt
 import app.novatube.data.Store
 import app.novatube.data.VideoItem
 import app.novatube.data.YouTubeRepo
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.schabi.newpipe.extractor.Page
@@ -53,13 +56,16 @@ import org.schabi.newpipe.extractor.Page
 class ChannelViewModel(val url: String) : ViewModel() {
     var page by mutableStateOf<ChannelPage?>(null)
     var error by mutableStateOf<String?>(null)
-    val videos = mutableStateListOf<VideoItem>()
+    val entries = mutableStateListOf<Entry>()
     var loadingMore by mutableStateOf(false)
+    var tabIndex by mutableStateOf(0)
+    var tabLoading by mutableStateOf(false)
 
     val gridState = LazyGridState()
     var lastIndex: Int = 0
 
     private var next: Page? = null
+    private var tabJob: Job? = null
 
     init {
         load()
@@ -71,9 +77,10 @@ class ChannelViewModel(val url: String) : ViewModel() {
         viewModelScope.launch {
             try {
                 val loaded = YouTubeRepo.channel(url)
-                videos.clear()
-                videos.addAll(loaded.videos)
+                entries.clear()
+                entries.addAll(loaded.entries)
                 next = loaded.next
+                tabIndex = 0
                 page = loaded
             } catch (e: CancellationException) {
                 throw e
@@ -83,15 +90,40 @@ class ChannelViewModel(val url: String) : ViewModel() {
         }
     }
 
+    fun selectTab(index: Int) {
+        val tabs = page?.tabs ?: return
+        val tab = tabs.getOrNull(index) ?: return
+        if (index == tabIndex && !tabLoading) return
+        tabIndex = index
+        tabJob?.cancel()
+        tabLoading = true
+        loadingMore = false
+        entries.clear()
+        next = null
+        lastIndex = 0
+        tabJob = viewModelScope.launch {
+            try {
+                val result = YouTubeRepo.channelTab(tab)
+                entries.addAll(result.items)
+                next = result.next
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                next = null
+            }
+            tabLoading = false
+        }
+    }
+
     fun loadMore() {
-        val tab = page?.tab ?: return
+        val tab = page?.tabs?.getOrNull(tabIndex) ?: return
         val nextPage = next ?: return
-        if (loadingMore) return
+        if (loadingMore || tabLoading) return
         loadingMore = true
         viewModelScope.launch {
             try {
                 val more = YouTubeRepo.channelMore(tab, nextPage)
-                videos.addAll(more.items)
+                entries.addAll(more.items)
                 next = more.next
             } catch (e: CancellationException) {
                 throw e
@@ -109,7 +141,11 @@ class ChannelViewModelFactory(private val url: String) : ViewModelProvider.Facto
 }
 
 @Composable
-fun ChannelScreen(vm: ChannelViewModel, onOpenVideo: (VideoItem) -> Unit) {
+fun ChannelScreen(
+    vm: ChannelViewModel,
+    onOpenVideo: (VideoItem) -> Unit,
+    onOpenPlaylist: (PlaylistItem) -> Unit,
+) {
     val data = vm.page
     val restoreFocus = remember { FocusRequester() }
     val headerFocus = remember { FocusRequester() }
@@ -134,7 +170,7 @@ fun ChannelScreen(vm: ChannelViewModel, onOpenVideo: (VideoItem) -> Unit) {
             LaunchedEffect(vm.gridState) {
                 snapshotFlow { vm.gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
                     .collect { last ->
-                        if (vm.videos.isNotEmpty() && last >= vm.videos.size - 4) vm.loadMore()
+                        if (vm.entries.isNotEmpty() && last >= vm.entries.size - 4) vm.loadMore()
                     }
             }
 
@@ -153,19 +189,67 @@ fun ChannelScreen(vm: ChannelViewModel, onOpenVideo: (VideoItem) -> Unit) {
                         onFocused = { focusedOnce = true },
                     )
                 }
-                itemsIndexed(vm.videos) { index, video ->
-                    VideoCard(
-                        video = video,
-                        onClick = { onOpenVideo(video) },
-                        modifier = Modifier.fillMaxWidth(),
-                        focusRequester = if (index + 1 == vm.lastIndex) restoreFocus else null,
-                        onFocusChange = { focused ->
-                            if (focused) {
-                                vm.lastIndex = index + 1
-                                focusedOnce = true
+                if (data.tabs.size > 1) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Row(
+                            Modifier.padding(top = 4.dp, bottom = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            data.tabs.forEachIndexed { i, tab ->
+                                NovaButton(
+                                    text = tab.label,
+                                    primary = i == vm.tabIndex,
+                                    onClick = { vm.selectTab(i) },
+                                )
                             }
-                        },
-                    )
+                        }
+                    }
+                }
+                if (vm.tabLoading) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Box(Modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.Center) {
+                            Spinner()
+                        }
+                    }
+                }
+                if (!vm.tabLoading && vm.entries.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text(
+                            "Hier gibt es nichts zu sehen.",
+                            style = Type.body,
+                            color = Pal.TextDim,
+                            modifier = Modifier.padding(vertical = 24.dp),
+                        )
+                    }
+                }
+                itemsIndexed(vm.entries.toList()) { index, entry ->
+                    val focusMod = if (index + 1 == vm.lastIndex) restoreFocus else null
+                    val onFocus: (Boolean) -> Unit = { focused ->
+                        if (focused) {
+                            vm.lastIndex = index + 1
+                            focusedOnce = true
+                        }
+                    }
+                    when (entry) {
+                        is VideoItem -> VideoCard(
+                            video = entry,
+                            onClick = { onOpenVideo(entry) },
+                            modifier = Modifier.fillMaxWidth(),
+                            focusRequester = focusMod,
+                            onFocusChange = onFocus,
+                        )
+                        is PlaylistItem -> PlaylistCardView(
+                            title = entry.name,
+                            subtitle = entry.uploader ?: "Playlist",
+                            thumbnail = entry.thumbnail,
+                            count = entry.count,
+                            onClick = { onOpenPlaylist(entry) },
+                            modifier = Modifier.fillMaxWidth(),
+                            focusRequester = focusMod,
+                            onFocusChange = onFocus,
+                        )
+                        else -> {}
+                    }
                 }
                 if (vm.loadingMore) {
                     item(span = { GridItemSpan(maxLineSpan) }) {

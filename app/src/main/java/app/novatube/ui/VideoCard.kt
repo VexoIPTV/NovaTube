@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -195,5 +197,73 @@ fun CompactVideoRow(
                 )
             }
         }
+    }
+}
+
+/** Playlist als 16:9-Karte mit Anzahl-Abzeichen, Name und Untertitel (eigene und YouTube-Playlists). */
+@Composable
+fun PlaylistCardView(
+    title: String,
+    subtitle: String,
+    thumbnail: String?,
+    count: Long,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
+    onFocusChange: (Boolean) -> Unit = {},
+) {
+    Column(modifier) {
+        Focusable(
+            onClick = onClick,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
+            shape = RoundedCornerShape(12.dp),
+            onFocusChange = onFocusChange,
+        ) { _ ->
+            if (thumbnail != null) {
+                Thumb(thumbnail, Modifier.fillMaxSize())
+            } else {
+                Box(Modifier.fillMaxSize().background(Pal.Surface), contentAlignment = Alignment.Center) {
+                    ListGlyph(Pal.TextDim, Modifier.size(48.dp))
+                }
+            }
+            Row(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .fillMaxHeight()
+                    .width(78.dp)
+                    .background(Color(0xCC000000)),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        if (count >= 0) Fmt.count(count) else "",
+                        style = Type.nav,
+                        color = Pal.Text,
+                        maxLines = 1,
+                    )
+                    ListGlyph(Pal.Text, Modifier.size(22.dp))
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            title,
+            style = Type.cardTitle,
+            color = Pal.Text,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            subtitle,
+            style = Type.meta,
+            color = Pal.TextDim,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

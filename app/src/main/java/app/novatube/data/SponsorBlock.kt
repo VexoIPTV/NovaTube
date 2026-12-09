@@ -11,7 +11,8 @@ object SponsorBlock {
 
     data class Segment(val startMs: Long, val endMs: Long, val category: String)
 
-    private val categories = listOf("sponsor", "selfpromo", "interaction", "intro", "outro", "preview")
+    /** Alle Kategorien, die NovaTube kennt, in der Reihenfolge der Einstellungen. */
+    val allCategories = listOf("sponsor", "selfpromo", "interaction", "intro", "outro", "preview", "music_offtopic")
 
     fun label(category: String): String = when (category) {
         "sponsor" -> "Sponsorenblock"
@@ -20,10 +21,13 @@ object SponsorBlock {
         "intro" -> "Intro"
         "outro" -> "Abspann"
         "preview" -> "Vorschau"
+        "music_offtopic" -> "Nicht-Musik-Teil"
         else -> "Abschnitt"
     }
 
     suspend fun segments(videoId: String): List<Segment> = withContext(Dispatchers.IO) {
+        val categories = allCategories.filter { it in Store.sponsorCategories() }
+        if (categories.isEmpty()) return@withContext emptyList<Segment>()
         try {
             val url = "https://sponsor.ajay.app/api/skipSegments".toHttpUrl().newBuilder()
                 .addQueryParameter("videoID", videoId)

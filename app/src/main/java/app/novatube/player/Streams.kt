@@ -1,5 +1,6 @@
 package app.novatube.player
 
+import app.novatube.data.Store
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
@@ -26,7 +27,8 @@ class PlaybackPlan(
 
 object Streams {
 
-    private fun codecRank(codec: String?): Int {
+    /** 0 = H.264, 1 = VP9, 2 = AV1, 3 = unbekannt. */
+    private fun codecKind(codec: String?): Int {
         val c = codec?.lowercase(Locale.ROOT) ?: return 3
         return when {
             c.startsWith("avc1") -> 0
@@ -36,7 +38,19 @@ object Streams {
         }
     }
 
-    private fun codecName(codec: String?): String = when (codecRank(codec)) {
+    /** Reihenfolge der Codecs je nach Einstellung (kleinere Zahl = bevorzugt). */
+    private fun codecRank(codec: String?, preference: Int): Int {
+        val kind = codecKind(codec)
+        if (kind == 3) return 9
+        val order = when (preference) {
+            1 -> intArrayOf(1, 0, 2)
+            2 -> intArrayOf(2, 1, 0)
+            else -> intArrayOf(0, 1, 2)
+        }
+        return order.indexOf(kind)
+    }
+
+    private fun codecName(codec: String?): String = when (codecKind(codec)) {
         0 -> "H.264"
         1 -> "VP9"
         2 -> "AV1"
@@ -61,15 +75,19 @@ object Streams {
         val progressive = DeliveryMethod.PROGRESSIVE_HTTP
 
         // Video ohne Ton, nach Auflösung (und hoher Bildrate) gruppiert; je Gruppe der beste Codec.
-        val videoOnly = info.videoOnlyStreams.filter {
+        val allVideoOnly = info.videoOnlyStreams.filter {
             it.deliveryMethod == progressive && it.isUrl && it.height > 0
         }
+        // Nur Formate anbieten, die das Gerät in dieser Größe abspielen kann (sonst alles, falls nichts passt).
+        val playable = allVideoOnly.filter { DeviceCodecs.supports(it.codec, it.width, it.height) }
+        val videoOnly = if (playable.isNotEmpty()) playable else allVideoOnly
+        val preference = Store.codecPreference
         val qualities = videoOnly
             .groupBy { Pair(it.height, it.fps > 30) }
             .map { entry ->
                 val list = entry.value
                 val best = list.sortedWith(
-                    compareBy<VideoStream> { codecRank(it.codec) }.thenByDescending { it.bitrate },
+                    compareBy<VideoStream> { codecRank(it.codec, preference) }.thenByDescending { it.bitrate },
                 ).first()
                 val height = entry.key.first
                 val fpsText = if (entry.key.second) best.fps.toString() else ""

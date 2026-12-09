@@ -27,6 +27,21 @@ data class ChannelItem(
     val description: String?,
 ) : Entry
 
+/** Eine YouTube-Playlist in Suchergebnissen oder auf Kanälen. */
+data class PlaylistItem(
+    val url: String,
+    val name: String,
+    val thumbnail: String?,
+    val uploader: String?,
+    val count: Long,
+) : Entry
+
+/** Eine selbst angelegte Playlist (auch „Später ansehen“). */
+data class LocalPlaylist(val id: String, val name: String, val videos: List<VideoItem>)
+
+/** Ein Reiter auf einer Kanalseite. */
+data class ChannelTab(val label: String, val handler: org.schabi.newpipe.extractor.linkhandler.ListLinkHandler, val key: String)
+
 /** Eine Seite von Ergebnissen plus Verweis auf die nächste Seite (falls vorhanden). */
 data class Paged<T>(val items: List<T>, val next: Page?)
 

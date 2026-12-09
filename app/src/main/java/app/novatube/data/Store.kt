@@ -19,30 +19,126 @@ object Store {
     val subs = mutableStateListOf<ChannelItem>()
     val recentSearches = mutableStateListOf<String>()
 
-    private val maxHeightState = mutableIntStateOf(1080)
-    private val sponsorState = mutableStateOf(true)
-    private val autoplayState = mutableStateOf(true)
-    private val subtitlesState = mutableStateOf(false)
-    private val subtitleScaleState = mutableIntStateOf(100)
-    private val dislikesState = mutableStateOf(true)
+    // ---------- Einstellungen ----------
 
-    val maxHeight: Int get() = maxHeightState.intValue
-    val sponsorBlock: Boolean get() = sponsorState.value
-    val autoplay: Boolean get() = autoplayState.value
-    val autoSubtitles: Boolean get() = subtitlesState.value
+    private val prefList = ArrayList<Pref>()
+
+    abstract class Pref {
+        internal abstract fun load(p: SharedPreferences)
+    }
+
+    class BoolPref(private val key: String, private val default: Boolean) : Pref() {
+        private val state = mutableStateOf(default)
+        var value: Boolean
+            get() = state.value
+            set(v) {
+                state.value = v
+                prefs.edit().putBoolean(key, v).apply()
+            }
+
+        init {
+            prefList.add(this)
+        }
+
+        override fun load(p: SharedPreferences) {
+            state.value = p.getBoolean(key, default)
+        }
+    }
+
+    class IntPref(private val key: String, private val default: Int) : Pref() {
+        private val state = mutableIntStateOf(default)
+        var value: Int
+            get() = state.intValue
+            set(v) {
+                state.intValue = v
+                prefs.edit().putInt(key, v).apply()
+            }
+
+        init {
+            prefList.add(this)
+        }
+
+        override fun load(p: SharedPreferences) {
+            state.intValue = p.getInt(key, default)
+        }
+    }
+
+    class StringPref(private val key: String, private val default: String) : Pref() {
+        private val state = mutableStateOf(default)
+        var value: String
+            get() = state.value
+            set(v) {
+                state.value = v
+                prefs.edit().putString(key, v).apply()
+            }
+
+        init {
+            prefList.add(this)
+        }
+
+        override fun load(p: SharedPreferences) {
+            state.value = p.getString(key, default) ?: default
+        }
+    }
+
+    private val maxHeightPref = IntPref("maxHeight", 1080)
+    private val sponsorPref = BoolPref("sponsorBlock", true)
+    private val autoplayPref = BoolPref("autoplay", true)
+    private val subtitlesPref = BoolPref("autoSubtitles", false)
+    private val subtitleScalePref = IntPref("subtitleScale", 100)
+    private val dislikesPref = BoolPref("showDislikes", true)
+    private val hideShortsPref = BoolPref("hideShorts", true)
+    private val codecPref = IntPref("codecPreference", 0)
+    private val sbCategoriesPref = StringPref(
+        "sbCategories",
+        "sponsor,selfpromo,interaction,intro,outro,preview",
+    )
+    private val deArrowPref = IntPref("deArrow", 0)
+    private val backgroundPref = BoolPref("backgroundPlay", false)
+    private val frameRatePref = BoolPref("autoFrameRate", false)
+    private val aspectPref = IntPref("aspectMode", 0)
+    private val remotePref = BoolPref("remoteEnabled", false)
+    private val remotePinPref = StringPref("remotePin", "")
+
+    val maxHeight: Int get() = maxHeightPref.value
+    val sponsorBlock: Boolean get() = sponsorPref.value
+    val autoplay: Boolean get() = autoplayPref.value
+    val autoSubtitles: Boolean get() = subtitlesPref.value
 
     /** Untertitelgröße in Prozent (100 = normal). */
-    val subtitleScale: Int get() = subtitleScaleState.intValue
-    val showDislikes: Boolean get() = dislikesState.value
+    val subtitleScale: Int get() = subtitleScalePref.value
+    val showDislikes: Boolean get() = dislikesPref.value
+    val hideShorts: Boolean get() = hideShortsPref.value
+
+    /** 0 = H.264 zuerst (am kompatibelsten), 1 = VP9 zuerst, 2 = AV1 zuerst. */
+    val codecPreference: Int get() = codecPref.value
+
+    /** 0 = aus, 1 = nur Titel, 2 = Titel und Vorschaubilder (DeArrow). */
+    val deArrow: Int get() = deArrowPref.value
+    val backgroundPlay: Boolean get() = backgroundPref.value
+    val autoFrameRate: Boolean get() = frameRatePref.value
+
+    /** 0 = einpassen, 1 = Zoom (zuschneiden), 2 = strecken. */
+    val aspectMode: Int get() = aspectPref.value
+    val remoteEnabled: Boolean get() = remotePref.value
+
+    /** PIN der Handy-Fernbedienung (wird beim ersten Start erzeugt). */
+    val remotePin: String
+        get() {
+            var pin = remotePinPref.value
+            if (pin.isBlank()) {
+                pin = (1000..9999).random().toString()
+                remotePinPref.value = pin
+            }
+            return pin
+        }
+
+    fun sponsorCategories(): Set<String> =
+        sbCategoriesPref.value.split(',').filter { it.isNotBlank() }.toSet()
 
     fun init(context: Context) {
         prefs = context.applicationContext.getSharedPreferences("novatube", Context.MODE_PRIVATE)
-        maxHeightState.intValue = prefs.getInt("maxHeight", 1080)
-        sponsorState.value = prefs.getBoolean("sponsorBlock", true)
-        autoplayState.value = prefs.getBoolean("autoplay", true)
-        subtitlesState.value = prefs.getBoolean("autoSubtitles", false)
-        subtitleScaleState.intValue = prefs.getInt("subtitleScale", 100)
-        dislikesState.value = prefs.getBoolean("showDislikes", true)
+        prefList.forEach { it.load(prefs) }
 
         history.clear()
         history.addAll(readHistory())
@@ -50,38 +146,217 @@ object Store {
         subs.addAll(readSubs())
         recentSearches.clear()
         recentSearches.addAll(readStrings("recentSearches"))
+        playlists.clear()
+        playlists.addAll(readPlaylists())
+        ensureLaterPlaylist()
     }
 
-    // ---------- Einstellungen ----------
-
     fun setMaxHeight(value: Int) {
-        maxHeightState.intValue = value
-        prefs.edit().putInt("maxHeight", value).apply()
+        maxHeightPref.value = value
     }
 
     fun setSponsorBlock(value: Boolean) {
-        sponsorState.value = value
-        prefs.edit().putBoolean("sponsorBlock", value).apply()
+        sponsorPref.value = value
     }
 
     fun setAutoplay(value: Boolean) {
-        autoplayState.value = value
-        prefs.edit().putBoolean("autoplay", value).apply()
+        autoplayPref.value = value
     }
 
     fun setAutoSubtitles(value: Boolean) {
-        subtitlesState.value = value
-        prefs.edit().putBoolean("autoSubtitles", value).apply()
+        subtitlesPref.value = value
     }
 
     fun setSubtitleScale(value: Int) {
-        subtitleScaleState.intValue = value
-        prefs.edit().putInt("subtitleScale", value).apply()
+        subtitleScalePref.value = value
     }
 
     fun setShowDislikes(value: Boolean) {
-        dislikesState.value = value
-        prefs.edit().putBoolean("showDislikes", value).apply()
+        dislikesPref.value = value
+    }
+
+    fun setHideShorts(value: Boolean) {
+        hideShortsPref.value = value
+    }
+
+    fun setCodecPreference(value: Int) {
+        codecPref.value = value
+    }
+
+    fun setDeArrow(value: Int) {
+        deArrowPref.value = value
+    }
+
+    fun setBackgroundPlay(value: Boolean) {
+        backgroundPref.value = value
+    }
+
+    fun setAutoFrameRate(value: Boolean) {
+        frameRatePref.value = value
+    }
+
+    fun setAspectMode(value: Int) {
+        aspectPref.value = value
+    }
+
+    fun setRemoteEnabled(value: Boolean) {
+        remotePref.value = value
+    }
+
+    fun setSponsorCategory(category: String, enabled: Boolean) {
+        val set = sponsorCategories().toMutableSet()
+        if (enabled) set.add(category) else set.remove(category)
+        sbCategoriesPref.value = set.joinToString(",")
+    }
+
+    // ---------- Playlists ----------
+
+    const val LATER_ID = "later"
+
+    val playlists = mutableStateListOf<LocalPlaylist>()
+
+    private fun ensureLaterPlaylist() {
+        if (playlists.none { it.id == LATER_ID }) {
+            playlists.add(0, LocalPlaylist(LATER_ID, "Später ansehen", emptyList()))
+            persistPlaylists()
+        }
+    }
+
+    fun playlist(id: String): LocalPlaylist? = playlists.firstOrNull { it.id == id }
+
+    fun inPlaylist(id: String, videoId: String): Boolean =
+        playlist(id)?.videos?.any { it.id == videoId } == true
+
+    fun createPlaylist(name: String? = null): LocalPlaylist {
+        val number = playlists.size
+        val p = LocalPlaylist(
+            id = "pl" + System.currentTimeMillis(),
+            name = name?.trim()?.takeIf { it.isNotEmpty() } ?: "Playlist $number",
+            videos = emptyList(),
+        )
+        playlists.add(p)
+        persistPlaylists()
+        return p
+    }
+
+    fun renamePlaylist(id: String, name: String) {
+        val index = playlists.indexOfFirst { it.id == id }
+        if (index < 0 || id == LATER_ID || name.isBlank()) return
+        playlists[index] = playlists[index].copy(name = name.trim())
+        persistPlaylists()
+    }
+
+    fun deletePlaylist(id: String) {
+        if (id == LATER_ID) return
+        playlists.removeAll { it.id == id }
+        persistPlaylists()
+    }
+
+    /** Fügt das Video hinzu, wenn es noch fehlt, sonst entfernt es es. Liefert true, wenn es danach drin ist. */
+    fun togglePlaylistVideo(id: String, video: VideoItem): Boolean {
+        val index = playlists.indexOfFirst { it.id == id }
+        if (index < 0) return false
+        val p = playlists[index]
+        val present = p.videos.any { it.id == video.id }
+        val updated = if (present) p.videos.filter { it.id != video.id } else p.videos + video
+        playlists[index] = p.copy(videos = updated)
+        persistPlaylists()
+        return !present
+    }
+
+    fun removeFromPlaylist(id: String, videoId: String) {
+        val index = playlists.indexOfFirst { it.id == id }
+        if (index < 0) return
+        val p = playlists[index]
+        playlists[index] = p.copy(videos = p.videos.filter { it.id != videoId })
+        persistPlaylists()
+    }
+
+    private fun persistPlaylists() {
+        val arr = JSONArray()
+        playlists.forEach { p ->
+            val o = JSONObject()
+            o.put("id", p.id)
+            o.put("name", p.name)
+            val vs = JSONArray()
+            p.videos.forEach { vs.put(videoToJson(it)) }
+            o.put("videos", vs)
+            arr.put(o)
+        }
+        prefs.edit().putString("playlists", arr.toString()).apply()
+    }
+
+    private fun readPlaylists(): List<LocalPlaylist> = try {
+        val arr = JSONArray(prefs.getString("playlists", "[]") ?: "[]")
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            val vs = o.optJSONArray("videos") ?: JSONArray()
+            LocalPlaylist(
+                id = o.getString("id"),
+                name = o.optString("name"),
+                videos = (0 until vs.length()).map { jsonToVideo(vs.getJSONObject(it)) },
+            )
+        }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    // ---------- Backup ----------
+
+    /** Alle Daten (Einstellungen, Abos, Verlauf, Playlists, Suchen) als JSON-Text. */
+    fun exportJson(): String {
+        val o = JSONObject()
+        o.put("app", "NovaTube")
+        o.put("version", 1)
+        val data = JSONObject()
+        for ((key, value) in prefs.all) {
+            when (value) {
+                is String -> data.put(key, value)
+                is Int -> data.put(key, value)
+                is Long -> data.put(key, value)
+                is Boolean -> data.put(key, value)
+                is Float -> data.put(key, value.toDouble())
+                else -> {}
+            }
+        }
+        o.put("data", data)
+        return o.toString()
+    }
+
+    /** Spielt ein Backup ein. Liefert true, wenn der Text ein gültiges NovaTube-Backup war. */
+    fun importJson(text: String): Boolean {
+        return try {
+            val o = JSONObject(text)
+            if (o.optString("app") != "NovaTube") return false
+            val data = o.getJSONObject("data")
+            val editor = prefs.edit()
+            val keys = data.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                when (val value = data.get(key)) {
+                    is String -> editor.putString(key, value)
+                    is Int -> editor.putInt(key, value)
+                    is Long -> editor.putLong(key, value)
+                    is Boolean -> editor.putBoolean(key, value)
+                    else -> {}
+                }
+            }
+            editor.apply()
+            // Alles neu aus dem Speicher lesen.
+            prefList.forEach { it.load(prefs) }
+            history.clear()
+            history.addAll(readHistory())
+            subs.clear()
+            subs.addAll(readSubs())
+            recentSearches.clear()
+            recentSearches.addAll(readStrings("recentSearches"))
+            playlists.clear()
+            playlists.addAll(readPlaylists())
+            ensureLaterPlaylist()
+            true
+        } catch (e: Exception) {
+            false
+        }
     }
 
     // ---------- Verlauf ----------

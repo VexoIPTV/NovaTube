@@ -17,6 +17,8 @@ import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.ChannelInfoItem
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
 import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler
+import org.schabi.newpipe.extractor.playlist.PlaylistInfo
+import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
 import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
@@ -25,12 +27,20 @@ import org.schabi.newpipe.extractor.stream.StreamType
 enum class SearchKind(val filter: String, val label: String) {
     VIDEOS("videos", "Videos"),
     CHANNELS("channels", "Kanäle"),
+    PLAYLISTS("playlists", "Playlists"),
 }
 
 data class ChannelPage(
     val channel: ChannelItem,
     val banner: String?,
-    val tab: ListLinkHandler?,
+    val tabs: List<ChannelTab>,
+    val entries: List<Entry>,
+    val next: Page?,
+)
+
+data class PlaylistPage(
+    val name: String,
+    val uploader: String?,
     val videos: List<VideoItem>,
     val next: Page?,
 )
@@ -83,9 +93,20 @@ object YouTubeRepo {
         description = description,
     )
 
+    private fun PlaylistInfoItem.toPlaylist(): PlaylistItem = PlaylistItem(
+        url = url,
+        name = name ?: "",
+        thumbnail = thumbnails.pick(480),
+        uploader = uploaderName,
+        count = streamCount,
+    )
+
+    private fun shown(video: VideoItem): Boolean = !(Store.hideShorts && video.isShort)
+
     private fun toEntry(item: InfoItem): Entry? = when (item) {
-        is StreamInfoItem -> item.toVideo().takeIf { !it.isShort }
+        is StreamInfoItem -> item.toVideo().takeIf { shown(it) }
         is ChannelInfoItem -> item.toChannel()
+        is PlaylistInfoItem -> item.toPlaylist()
         else -> null
     }
 
@@ -184,21 +205,48 @@ object YouTubeRepo {
         info.relatedItems
             .filterIsInstance<StreamInfoItem>()
             .map { it.toVideo() }
-            .filter { !it.isShort }
+            .filter { shown(it) }
 
     // ---------- Kanal ----------
 
+    private val tabLabels = linkedMapOf(
+        "videos" to "Videos",
+        "livestreams" to "Live",
+        "playlists" to "Playlists",
+        "shorts" to "Shorts",
+    )
+
+    private fun tabsOf(info: ChannelInfo): List<ChannelTab> {
+        val out = ArrayList<ChannelTab>()
+        for ((key, label) in tabLabels) {
+            if (key == "shorts" && Store.hideShorts) continue
+            val handler = info.tabs.firstOrNull { it.contentFilters.contains(key) } ?: continue
+            out.add(ChannelTab(label, handler, key))
+        }
+        if (out.isEmpty()) {
+            info.tabs.firstOrNull()?.let { out.add(ChannelTab("Videos", it, "videos")) }
+        }
+        return out
+    }
+
+    private fun entriesOf(items: List<InfoItem>): List<Entry> = items.mapNotNull { item ->
+        when (item) {
+            is StreamInfoItem -> item.toVideo().takeIf { shown(it) }
+            is PlaylistInfoItem -> item.toPlaylist()
+            else -> null
+        }
+    }
+
     suspend fun channel(url: String): ChannelPage = withContext(Dispatchers.IO) {
         val info = ChannelInfo.getInfo(service, url)
-        val tabs = info.tabs
-        val tab: ListLinkHandler? =
-            tabs.firstOrNull { it.contentFilters.contains("videos") } ?: tabs.firstOrNull()
+        val tabs = tabsOf(info)
 
-        var videos: List<VideoItem> = emptyList()
+        var entries: List<Entry> = emptyList()
         var next: Page? = null
-        if (tab != null) {
-            val tabInfo = ChannelTabInfo.getInfo(service, tab)
-            videos = tabInfo.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toVideo() }
+        val first = tabs.firstOrNull()
+        if (first != null) {
+            val tabInfo = ChannelTabInfo.getInfo(service, first.handler)
+            entries = entriesOf(tabInfo.relatedItems)
             next = nextOf(tabInfo.hasNextPage(), tabInfo.nextPage)
         }
 
@@ -211,15 +259,38 @@ object YouTubeRepo {
                 description = info.description,
             ),
             banner = info.banners.pick(1000),
-            tab = tab,
-            videos = videos,
+            tabs = tabs,
+            entries = entries,
             next = next,
         )
     }
 
-    suspend fun channelMore(tab: ListLinkHandler, page: Page): Paged<VideoItem> =
+    suspend fun channelTab(tab: ChannelTab): Paged<Entry> = withContext(Dispatchers.IO) {
+        val tabInfo = ChannelTabInfo.getInfo(service, tab.handler)
+        Paged(entriesOf(tabInfo.relatedItems), nextOf(tabInfo.hasNextPage(), tabInfo.nextPage))
+    }
+
+    suspend fun channelMore(tab: ChannelTab, page: Page): Paged<Entry> =
         withContext(Dispatchers.IO) {
-            val result = ChannelTabInfo.getMoreItems(service, tab, page)
+            val result = ChannelTabInfo.getMoreItems(service, tab.handler, page)
+            Paged(entriesOf(result.items), nextOf(result.hasNextPage(), result.nextPage))
+        }
+
+    // ---------- YouTube-Playlists ----------
+
+    suspend fun playlist(url: String): PlaylistPage = withContext(Dispatchers.IO) {
+        val info = PlaylistInfo.getInfo(service, url)
+        PlaylistPage(
+            name = info.name ?: "",
+            uploader = info.uploaderName,
+            videos = info.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toVideo() },
+            next = nextOf(info.hasNextPage(), info.nextPage),
+        )
+    }
+
+    suspend fun playlistMore(url: String, page: Page): Paged<VideoItem> =
+        withContext(Dispatchers.IO) {
+            val result = PlaylistInfo.getMoreItems(service, url, page)
             Paged(
                 result.items.filterIsInstance<StreamInfoItem>().map { it.toVideo() },
                 nextOf(result.hasNextPage(), result.nextPage),
@@ -231,7 +302,7 @@ object YouTubeRepo {
         val lists: List<List<VideoItem>> = channels.take(12).map { ch ->
             async {
                 try {
-                    channel(ch.url).videos.take(8)
+                    channel(ch.url).entries.filterIsInstance<VideoItem>().take(8)
                 } catch (e: Exception) {
                     emptyList<VideoItem>()
                 }

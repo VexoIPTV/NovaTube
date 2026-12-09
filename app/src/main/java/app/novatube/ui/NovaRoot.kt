@@ -17,7 +17,8 @@ import app.novatube.data.VideoItem
 sealed interface Route {
     data class Main(val tab: Tab) : Route
     data class Channel(val url: String) : Route
-    data class Watch(val video: VideoItem) : Route
+    data class Watch(val video: VideoItem, val queue: List<VideoItem>? = null) : Route
+    data class Playlist(val ref: PlaylistRef) : Route
 }
 
 @Composable
@@ -31,17 +32,34 @@ fun NovaRoot() {
 
     val current = stack.last()
 
-    fun openVideo(video: VideoItem) {
+    /**
+     * Öffnet ein Video. Mit [queue] wird eine Abspielliste mitgegeben (Playlist); ohne sie bleibt eine
+     * laufende Liste bestehen, solange das neue Video darin vorkommt.
+     */
+    fun openVideo(video: VideoItem, queue: List<VideoItem>? = null) {
         val top = stack.last()
-        if (top is Route.Watch) {
-            stack[stack.lastIndex] = Route.Watch(video)
+        val kept = if (queue == null && top is Route.Watch) {
+            top.queue?.takeIf { list -> list.any { it.id == video.id } }
         } else {
-            stack.add(Route.Watch(video))
+            queue
+        }
+        if (top is Route.Watch) {
+            stack[stack.lastIndex] = Route.Watch(video, kept)
+        } else {
+            stack.add(Route.Watch(video, kept))
         }
     }
 
     fun openChannel(url: String) {
         stack.add(Route.Channel(url))
+    }
+
+    fun openLocalPlaylist(id: String) {
+        stack.add(Route.Playlist(PlaylistRef.Local(id)))
+    }
+
+    fun openRemotePlaylist(url: String) {
+        stack.add(Route.Playlist(PlaylistRef.Remote(url)))
     }
 
     BackHandler {
@@ -66,12 +84,14 @@ fun NovaRoot() {
                             vm = searchVm,
                             onOpenVideo = { openVideo(it) },
                             onOpenChannel = { openChannel(it.url) },
+                            onOpenPlaylist = { openRemotePlaylist(it.url) },
                         )
                         Tab.Subs -> SubsScreen(
                             vm = subsVm,
                             onOpenVideo = { openVideo(it) },
                             onOpenChannel = { openChannel(it.url) },
                         )
+                        Tab.Playlists -> PlaylistsScreen(onOpenPlaylist = { openLocalPlaylist(it) })
                         Tab.History -> HistoryScreen(onOpenVideo = { openVideo(it) })
                         Tab.Settings -> SettingsScreen()
                     }
@@ -93,13 +113,41 @@ fun NovaRoot() {
                         key = "channel:" + current.url,
                         factory = ChannelViewModelFactory(current.url),
                     )
-                    ChannelScreen(vm = channelVm, onOpenVideo = { openVideo(it) })
+                    ChannelScreen(
+                        vm = channelVm,
+                        onOpenVideo = { openVideo(it) },
+                        onOpenPlaylist = { openRemotePlaylist(it.url) },
+                    )
+                }
+            }
+            is Route.Playlist -> {
+                when (val ref = current.ref) {
+                    is PlaylistRef.Local -> key(ref.id) {
+                        LocalPlaylistScreen(
+                            id = ref.id,
+                            onOpenVideo = { video, list -> openVideo(video, list) },
+                            onGone = {
+                                if (stack.size > 1) stack.removeAt(stack.lastIndex)
+                            },
+                        )
+                    }
+                    is PlaylistRef.Remote -> key(ref.url) {
+                        val vm: RemotePlaylistViewModel = viewModel(
+                            key = "playlist:" + ref.url,
+                            factory = RemotePlaylistViewModelFactory(ref.url),
+                        )
+                        RemotePlaylistScreen(
+                            vm = vm,
+                            onOpenVideo = { video, list -> openVideo(video, list) },
+                        )
+                    }
                 }
             }
             is Route.Watch -> {
                 key(current.video.url) {
                     WatchScreen(
                         video = current.video,
+                        queue = current.queue,
                         onBack = {
                             if (stack.size > 1) stack.removeAt(stack.lastIndex)
                         },

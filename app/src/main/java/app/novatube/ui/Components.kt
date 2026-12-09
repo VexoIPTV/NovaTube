@@ -303,6 +303,19 @@ fun ClockGlyph(color: Color, modifier: Modifier = Modifier.size(24.dp)) {
     }
 }
 
+/** Listen-Symbol (drei Zeilen mit Punkten), z. B. für Playlists. */
+@Composable
+fun ListGlyph(color: Color, modifier: Modifier = Modifier.size(24.dp)) {
+    Canvas(modifier) {
+        val stroke = 2.4.dp.toPx()
+        for (i in 0..2) {
+            val y = size.height * (0.26f + 0.24f * i)
+            drawCircle(color, radius = stroke * 0.8f, center = Offset(size.width * 0.14f, y))
+            drawLine(color, Offset(size.width * 0.32f, y), Offset(size.width * 0.9f, y), stroke, StrokeCap.Round)
+        }
+    }
+}
+
 /** Leerer Zustand mit Überschrift und Hinweis. */
 @Composable
 fun EmptyHint(title: String, text: String, modifier: Modifier = Modifier) {

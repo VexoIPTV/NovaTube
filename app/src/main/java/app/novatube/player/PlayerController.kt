@@ -672,6 +672,9 @@ class PlayerController(context: Context) {
         if (notice != null && SystemClock.uptimeMillis() > noticeUntil) notice = null
     }
 
+    /** Zeigt kurz einen Hinweis über dem Video an. */
+    fun announce(text: String) = showNotice(text)
+
     private fun showNotice(text: String, millis: Long = 3_000L) {
         notice = text
         noticeUntil = SystemClock.uptimeMillis() + millis

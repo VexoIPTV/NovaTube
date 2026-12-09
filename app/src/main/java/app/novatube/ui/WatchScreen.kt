@@ -845,7 +845,7 @@ private fun SidePanel(
                             text = speedText(value),
                             selected = value == controller.speed,
                             onClick = {
-                                controller.setSpeed(value)
+                                controller.changeSpeed(value)
                                 onClose()
                             },
                             focusRequester = if (index == startIndex) initial else null,

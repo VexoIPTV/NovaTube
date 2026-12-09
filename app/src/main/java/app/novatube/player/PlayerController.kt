@@ -361,7 +361,7 @@ class PlayerController(context: Context) {
         startAttempt(position)
     }
 
-    fun setSpeed(value: Float) {
+    fun changeSpeed(value: Float) {
         player.setPlaybackSpeed(value)
         speed = value
     }

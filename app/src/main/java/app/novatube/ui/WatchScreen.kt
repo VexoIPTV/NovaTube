@@ -1159,7 +1159,7 @@ private fun SidePanel(
                         PanelItem(
                             "Nur Ton",
                             controller.audioOnly,
-                            { controller.setAudioOnly(!controller.audioOnly) },
+                            { controller.enableAudioOnly(!controller.audioOnly) },
                             null,
                         )
                     }

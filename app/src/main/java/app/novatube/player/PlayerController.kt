@@ -576,7 +576,7 @@ class PlayerController(context: Context) {
         pendingSubtitle = null
     }
 
-    fun setAudioOnly(on: Boolean) {
+    fun enableAudioOnly(on: Boolean) {
         audioOnly = on
         applyVideoSwitch()
     }

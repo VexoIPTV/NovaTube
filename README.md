@@ -3,8 +3,9 @@
 YouTube-Client nur für **Android TV** (Kotlin, Jetpack Compose, Media3/ExoPlayer, NewPipeExtractor).
 Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
 
-> **Stand:** Der Code wurde geschrieben, aber noch nie kompiliert oder auf einem Gerät getestet.
-> Rechne mit einer Runde Fehlerbehebung nach dem ersten Build.
+> **Stand (1.2.0):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
+> (Hintergrund-Wiedergabe, automatische Bildrate, Handy-Fernbedienung, Auto-Update, DeArrow-Bilder).
+> Rechne mit Fehlerbehebung nach den ersten Tests auf dem Gerät.
 
 ## Funktionen
 
@@ -19,7 +20,18 @@ Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
   Schnelltest, welche Anfrage-Art YouTube annimmt; geladen wird in kleinen Stücken (DASH wie NewPipe)
 - **Kapitel** in der Suchleiste (Kanal hoch/runter springt zwischen ihnen), **Dislikes** (Return YouTube Dislike),
   **Schlaf-Timer**, **Statistik und Ladeprotokoll** (Menü „Mehr“ im Player)
-- **Einstellungen:** maximale Auflösung, SponsorBlock, Autoplay, automatische Untertitel, Untertitelgröße, Dislike-Zahlen
+- **Playlists:** eigene Playlists und „Später ansehen“, YouTube-Playlists in der Suche und auf Kanälen, Abspielliste mit Autoplay
+- **Kanäle mit Tabs** (Videos, Live, Playlists …), Shorts lassen sich ausblenden
+- **Player:** Codec-Wahl (H.264/VP9/AV1, nur was das Gerät kann), Nur-Ton-Modus, Hintergrund-Wiedergabe,
+  Bildformat (einpassen/Zoom/strecken), Vorschaubilder beim Spulen, automatische Bildrate (Fernseher auf 24/25/30/50/60 Hz stellen)
+- **SponsorBlock** mit wählbaren Kategorien, **DeArrow** (sachliche Titel und Vorschaubilder, optional)
+- **Sprachsuche** (wenn das Gerät eine Spracherkennung hat)
+- **Handy-Fernbedienung:** kleiner Webserver im WLAN (aus, solange nicht eingeschaltet; PIN-geschützt):
+  Links abspielen, suchen, Play/Pause, Spulen, Tempo, Backup laden und einspielen
+- **Backup** (Datei im App-Ordner oder über die Handy-Fernbedienung) und **Auto-Update** (prüft `download/version.json` auf GitHub,
+  lädt die APK und startet die Installation)
+- **Einstellungen:** Auflösung, Videoformat, SponsorBlock-Kategorien, Autoplay, Untertitel, Dislike-Zahlen, Shorts,
+  DeArrow, Hintergrund-Wiedergabe, Bildrate, Fernbedienung, Update, Backup
 
 ## Fernbedienung im Player
 
@@ -39,8 +51,9 @@ Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
 4. `NovaTube.apk` auf den Fernseher bringen (z. B. mit „Send Files to TV“ oder per USB-Stick) und installieren.
    Unbekannte Quellen müssen auf dem Fernseher erlaubt sein.
 
-Lokal: `./gradlew assembleRelease` (JDK 17, Android SDK 35). Die APK ist mit dem Debug-Schlüssel signiert,
-reicht also für Sideloading, nicht für den Play Store.
+Lokal: `./gradlew assembleRelease` (JDK 17, Android SDK 35). Die APK aus dem Workflow ist mit einem zufälligen Debug-Schlüssel signiert.
+Die Datei unter `download/NovaTube.apk` wird nach dem Bauen mit einem festen Schlüssel neu signiert, damit Updates über die
+installierte App gehen. Der Schlüssel liegt bewusst nicht im Repository.
 
 ## Aufbau
 

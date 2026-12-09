@@ -175,20 +175,6 @@ fun HomeScreen(vm: HomeViewModel, onOpenVideo: (VideoItem) -> Unit) {
 
 @Composable
 private fun HomeContent(vm: HomeViewModel, rows: List<HomeRow>, onOpenVideo: (VideoItem) -> Unit) {
-    // ---------- Held-Bereich (folgt dem Fokus) ----------
-    var heroCandidate by remember { mutableStateOf(vm.lastHero) }
-    var hero by remember { mutableStateOf(vm.lastHero) }
-    LaunchedEffect(heroCandidate) {
-        val c = heroCandidate
-        if (c != null && c != hero) {
-            delay(200)
-            hero = c
-            vm.lastHero = c
-        }
-    }
-    val firstItem = rows.firstOrNull { it.items.isNotEmpty() }?.items?.firstOrNull()
-    val shown = hero ?: firstItem
-
     // ---------- Fokus nach dem Zurückkehren wiederherstellen ----------
     val restoreRequester = remember { FocusRequester() }
     var focusedOnce by remember { mutableStateOf(false) }
@@ -218,36 +204,21 @@ private fun HomeContent(vm: HomeViewModel, rows: List<HomeRow>, onOpenVideo: (Vi
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        Backdrop(shown)
-        Column(Modifier.fillMaxSize()) {
-            HeroInfo(
-                video = shown,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(188.dp)
-                    .padding(start = 92.dp, end = 40.dp, top = 30.dp),
+    LazyColumn(
+        state = vm.listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 28.dp, bottom = 40.dp),
+    ) {
+        itemsIndexed(rows, key = { _, r -> r.id }) { _, row ->
+            RowSection(
+                row = row,
+                vm = vm,
+                targetRowId = targetRowId,
+                targetCol = targetCol,
+                restoreRequester = restoreRequester,
+                onFocused = { focusedOnce = true },
+                onOpen = onOpenVideo,
             )
-            LazyColumn(
-                state = vm.listState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 40.dp),
-            ) {
-                itemsIndexed(rows, key = { _, r -> r.id }) { _, row ->
-                    RowSection(
-                        row = row,
-                        vm = vm,
-                        targetRowId = targetRowId,
-                        targetCol = targetCol,
-                        restoreRequester = restoreRequester,
-                        onHover = { heroCandidate = it },
-                        onFocused = { focusedOnce = true },
-                        onOpen = onOpenVideo,
-                    )
-                }
-            }
         }
     }
 }
@@ -259,7 +230,6 @@ private fun RowSection(
     targetRowId: String?,
     targetCol: Int,
     restoreRequester: FocusRequester,
-    onHover: (VideoItem) -> Unit,
     onFocused: () -> Unit,
     onOpen: (VideoItem) -> Unit,
 ) {
@@ -276,7 +246,7 @@ private fun RowSection(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 repeat(4) {
-                    Skeleton(Modifier.width(220.dp).aspectRatio(16f / 9f))
+                    Skeleton(Modifier.width(236.dp).aspectRatio(16f / 9f))
                 }
             }
         } else {
@@ -291,123 +261,18 @@ private fun RowSection(
                     VideoCard(
                         video = video,
                         onClick = { onOpen(video) },
-                        modifier = Modifier.width(220.dp),
+                        modifier = Modifier.width(236.dp),
                         progress = row.progress[video.id] ?: 0f,
                         focusRequester = if (isTarget) restoreRequester else null,
                         onFocusChange = { focused ->
                             if (focused) {
                                 vm.lastRowId = row.id
                                 vm.lastCol = index
-                                onHover(video)
                                 onFocused()
                             }
                         },
                     )
                 }
-            }
-        }
-    }
-}
-
-/** Großes Hintergrundbild oben rechts, das mit dem Fokus wechselt und weich ausläuft. */
-@Composable
-private fun Backdrop(video: VideoItem?) {
-    Box(Modifier.fillMaxSize()) {
-        Crossfade(
-            targetState = video,
-            animationSpec = tween(600),
-            label = "backdrop",
-        ) { v ->
-            Box(Modifier.fillMaxSize()) {
-                if (v != null) {
-                    BackdropImage(
-                        video = v,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .fillMaxWidth(0.74f)
-                            .fillMaxHeight(0.68f),
-                    )
-                }
-            }
-        }
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.horizontalGradient(
-                        0f to Pal.Bg,
-                        0.36f to Pal.Bg.copy(alpha = 0.92f),
-                        0.72f to Pal.Bg.copy(alpha = 0.30f),
-                        1f to Color.Transparent,
-                    ),
-                ),
-        )
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.42f to Color.Transparent,
-                        0.70f to Pal.Bg,
-                        1f to Pal.Bg,
-                    ),
-                ),
-        )
-    }
-}
-
-@Composable
-private fun BackdropImage(video: VideoItem, modifier: Modifier) {
-    val context = LocalContext.current
-    var useFallback by remember(video.id) { mutableStateOf(false) }
-    val model: Any? = if (useFallback || video.id.isBlank()) {
-        video.thumbnail
-    } else {
-        "https://i.ytimg.com/vi/${video.id}/maxresdefault.jpg"
-    }
-    AsyncImage(
-        model = ImageRequest.Builder(context).data(model).crossfade(true).build(),
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier = modifier,
-        onError = { useFallback = true },
-    )
-}
-
-@Composable
-private fun HeroInfo(video: VideoItem?, modifier: Modifier) {
-    Crossfade(
-        targetState = video,
-        modifier = modifier,
-        animationSpec = tween(350),
-        label = "heroInfo",
-    ) { v ->
-        if (v != null) {
-            Column(Modifier.fillMaxWidth(0.52f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (v.isLive) {
-                        LiveBadge()
-                    } else if (v.durationSec > 0) {
-                        DurationBadge(Fmt.duration(v.durationSec))
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    v.title,
-                    style = Type.hero,
-                    color = Pal.Text,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    Fmt.videoMeta(v),
-                    style = Type.body,
-                    color = Pal.TextDim,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }

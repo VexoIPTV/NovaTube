@@ -50,11 +50,6 @@ fun VideoCard(
             onFocusChange = onFocusChange,
         ) { _ ->
             Thumb(video.thumbnail, Modifier.fillMaxSize())
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color(0xB3000000))),
-            )
             if (video.isLive) {
                 LiveBadge(Modifier.align(Alignment.BottomStart).padding(8.dp))
             } else if (video.durationSec > 0) {

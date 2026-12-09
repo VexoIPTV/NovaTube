@@ -8,7 +8,7 @@ Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
 
 ## Funktionen
 
-- **Start:** Hero-Bereich mit großem Hintergrundbild, das dem Fokus folgt; Zeilen für Weiterschauen, Abos, Live, Musik, Gaming, Filme
+- **Start:** Videozeilen im Stil von YouTube TV (weißer Fokusrahmen, rote Akzente) für Weiterschauen, Abos, Live, Musik, Gaming, Filme
 - **Suche:** Eingabe mit Vorschlägen und letzten Suchen, Ergebnisse als Raster (Videos oder Kanäle), automatisches Nachladen
 - **Kanäle:** Kopfbereich mit Banner, Abonnieren-Knopf, Videoliste
 - **Abos:** gemeinsamer Feed aller abonnierten Kanäle (lokal gespeichert, kein Konto nötig)

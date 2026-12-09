@@ -53,6 +53,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
@@ -492,7 +493,7 @@ fun WatchScreen(
             Column(
                 Modifier
                     .fillMaxSize()
-                    .background(Color(0xEE07080D)),
+                    .background(Color(0xEE0F0F0F)),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
@@ -747,7 +748,7 @@ private fun SeekBar(
             val playedWidth = size.width * played
             if (playedWidth > 0f) {
                 drawRoundRect(
-                    Brush.horizontalGradient(listOf(Pal.Accent, Pal.Cyan), 0f, playedWidth.coerceAtLeast(1f)),
+                    SolidColor(Pal.Accent),
                     Offset(0f, top),
                     Size(playedWidth, h),
                     radius,
@@ -760,7 +761,7 @@ private fun SeekBar(
                 drawRect(Pal.Green.copy(alpha = 0.95f), Offset(size.width * a, top), Size(w, h))
             }
             if (focused) {
-                drawCircle(Color.White, 11.dp.toPx(), Offset(playedWidth, size.height / 2f))
+                drawCircle(Pal.Accent, 11.dp.toPx(), Offset(playedWidth, size.height / 2f))
             }
         }
     }
@@ -806,7 +807,7 @@ private fun SidePanel(
         Modifier
             .fillMaxHeight()
             .width(380.dp)
-            .background(Brush.horizontalGradient(listOf(Color(0xB307080D), Color(0xF507080D))))
+            .background(Brush.horizontalGradient(listOf(Color(0xB30F0F0F), Color(0xF50F0F0F))))
             .padding(start = 28.dp, end = 28.dp, top = 40.dp),
     ) {
         Text(title, style = Type.screenTitle, color = Pal.Text)
@@ -921,7 +922,7 @@ private fun PanelItem(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (selected) CheckGlyph(Pal.Cyan)
+            if (selected) CheckGlyph(Color.White)
         }
     }
 }
@@ -962,7 +963,7 @@ private fun NextUpCard(
         modifier
             .width(340.dp)
             .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xF2121420))
+            .background(Color(0xF2212121))
             .padding(16.dp),
     ) {
         Text("Als Nächstes in $countdown s", style = Type.cardTitle, color = Pal.AccentSoft)

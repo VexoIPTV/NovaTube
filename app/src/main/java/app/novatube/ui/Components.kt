@@ -85,22 +85,13 @@ fun Focusable(
             .shadow(
                 elevation = (20 * glow).dp,
                 shape = shape,
-                ambientColor = Pal.Accent,
-                spotColor = Pal.Accent,
+                ambientColor = Color.Black,
+                spotColor = Color.Black,
             )
             .clip(shape)
             .then(
                 if (ring) {
-                    Modifier.border(
-                        3.dp,
-                        Brush.linearGradient(
-                            listOf(
-                                Pal.AccentSoft.copy(alpha = glow),
-                                Pal.Cyan.copy(alpha = glow),
-                            ),
-                        ),
-                        shape,
-                    )
+                    Modifier.border(3.dp, Color.White.copy(alpha = glow), shape)
                 } else {
                     Modifier
                 },
@@ -255,29 +246,13 @@ fun ErrorState(
     }
 }
 
-/** Stimmungs-Hintergrund: dunkel, mit weichem Violett oben rechts und Cyan unten links. */
+/** Ruhiger, einfarbiger Hintergrund. */
 @Composable
 fun Aurora(modifier: Modifier = Modifier) {
     Box(
         modifier
             .fillMaxSize()
-            .background(Pal.Bg)
-            .drawBehind {
-                drawRect(
-                    Brush.radialGradient(
-                        colors = listOf(Pal.Accent.copy(alpha = 0.20f), Color.Transparent),
-                        center = Offset(size.width * 0.92f, size.height * 0.04f),
-                        radius = size.width * 0.55f,
-                    ),
-                )
-                drawRect(
-                    Brush.radialGradient(
-                        colors = listOf(Pal.Cyan.copy(alpha = 0.08f), Color.Transparent),
-                        center = Offset(size.width * 0.04f, size.height),
-                        radius = size.width * 0.5f,
-                    ),
-                )
-            },
+            .background(Pal.Bg),
     )
 }
 

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="nova_background">#FF07080D</color>
+    <color name="nova_background">#FF0F0F0F</color>
 
     <style name="Theme.NovaTube" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/nova_background</item>

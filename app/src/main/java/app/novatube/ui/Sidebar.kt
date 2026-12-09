@@ -85,8 +85,8 @@ fun Sidebar(
             Box(
                 Modifier
                     .size(38.dp)
-                    .clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(Pal.Accent, Pal.Cyan))),
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Pal.Accent),
                 contentAlignment = Alignment.Center,
             ) {
                 PlayGlyph(Color.White, Modifier.size(22.dp))

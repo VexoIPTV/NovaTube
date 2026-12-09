@@ -11,7 +11,7 @@ object SponsorBlock {
 
     data class Segment(val startMs: Long, val endMs: Long, val category: String)
 
-    /** Alle Kategorien, die NovaTube kennt, in der Reihenfolge der Einstellungen. */
+    /** Alle Kategorien, die VexoTube kennt, in der Reihenfolge der Einstellungen. */
     val allCategories = listOf("sponsor", "selfpromo", "interaction", "intro", "outro", "preview", "music_offtopic")
 
     fun label(category: String): String = when (category) {
@@ -36,7 +36,7 @@ object SponsorBlock {
                 .build()
             val request = Request.Builder()
                 .url(url)
-                .header("User-Agent", "NovaTube/1.0")
+                .header("User-Agent", "VexoTube/1.0")
                 .build()
             val text: String? = Net.client.newCall(request).execute().use { response ->
                 if (response.isSuccessful) response.body?.string() else null

@@ -1,9 +1,9 @@
-# NovaTube
+# VexoTube
 
 YouTube-Client nur für **Android TV** (Kotlin, Jetpack Compose, Media3/ExoPlayer, NewPipeExtractor).
 Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
 
-> **Stand (1.2.0):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
+> **Stand (1.2.1):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
 > (Hintergrund-Wiedergabe, automatische Bildrate, Handy-Fernbedienung, Auto-Update, DeArrow-Bilder).
 > Rechne mit Fehlerbehebung nach den ersten Tests auf dem Gerät.
 

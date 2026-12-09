@@ -217,7 +217,7 @@ object RemoteServer {
                         "200 OK",
                         "application/json; charset=utf-8",
                         text.toByteArray(Charsets.UTF_8),
-                        "Content-Disposition: attachment; filename=\"NovaTube-Backup.json\"\r\n",
+                        "Content-Disposition: attachment; filename=\"VexoTube-Backup.json\"\r\n",
                     )
                 }
                 path == "/api/restore" && request.method == "POST" -> {
@@ -293,15 +293,15 @@ object RemoteServer {
     private const val MAX_BODY = 4 * 1024 * 1024
 
     private const val LOGIN_PAGE = """<!doctype html><html lang="de"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>NovaTube</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>VexoTube</title>
 <style>body{font-family:sans-serif;background:#0f0f14;color:#fff;padding:24px;text-align:center}
 input{font-size:28px;width:160px;text-align:center;padding:10px;border-radius:12px;border:0}
 button{font-size:20px;padding:12px 24px;border-radius:12px;border:0;background:#e53935;color:#fff;margin-top:16px}</style></head>
-<body><h2>NovaTube Fernbedienung</h2><p>PIN eingeben (steht in den Einstellungen am Fernseher)</p>
+<body><h2>VexoTube Fernbedienung</h2><p>PIN eingeben (steht in den Einstellungen am Fernseher)</p>
 <form method="get" action="/"><input name="pin" inputmode="numeric" autofocus><br><button>Weiter</button></form></body></html>"""
 
     private const val PAGE = """<!doctype html><html lang="de"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>NovaTube</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>VexoTube</title>
 <style>
 body{font-family:sans-serif;background:#0f0f14;color:#fff;margin:0;padding:18px;max-width:520px;margin:auto}
 h2{margin:0 0 12px}
@@ -314,7 +314,7 @@ small{color:#9a9aab}
 #msg{color:#9a9aab;min-height:20px}
 a{color:#8ab4ff}
 </style></head><body>
-<h2>NovaTube</h2>
+<h2>VexoTube</h2>
 <div class="card"><div id="now"><small>Lade …</small></div></div>
 <div class="card">
 <input type="text" id="q" placeholder="YouTube-Link oder Suchbegriff">
@@ -350,7 +350,7 @@ function cmd(c,v){fetch(u('/api/cmd','&c='+c+(v?'&v='+v:''))).then(function(r){r
  say(o.ok?'':(o.error||'Fehler'));setTimeout(status,300);});}
 function restore(){var f=document.getElementById('f').files[0];if(!f){say('Erst eine Datei wählen');return;}
  var rd=new FileReader();rd.onload=function(){fetch(u('/api/restore'),{method:'POST',body:rd.result}).then(function(r){return r.json();})
- .then(function(o){say(o.ok?'Backup eingespielt':'Das ist kein gültiges NovaTube-Backup');});};rd.readAsText(f);}
+ .then(function(o){say(o.ok?'Backup eingespielt':'Das ist kein gültiges VexoTube-Backup');});};rd.readAsText(f);}
 document.getElementById('bk').href=u('/api/backup');
 document.getElementById('q').addEventListener('keydown',function(e){if(e.key==='Enter')openQ();});
 status();setInterval(status,3000);

@@ -15,7 +15,7 @@ object Dislikes {
         try {
             val request = Request.Builder()
                 .url("https://returnyoutubedislikeapi.com/votes?videoId=$videoId")
-                .header("User-Agent", "NovaTube/1.0")
+                .header("User-Agent", "VexoTube/1.0")
                 .build()
             val text: String? = Net.client.newCall(request).execute().use { response ->
                 if (response.isSuccessful) response.body?.string() else null

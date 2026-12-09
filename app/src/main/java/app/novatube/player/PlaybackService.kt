@@ -37,7 +37,7 @@ class PlaybackService : Service() {
         )
         val notification = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("NovaTube")
+            .setContentTitle("VexoTube")
             .setContentText("Wiedergabe läuft")
             .setOngoing(true)
             .setContentIntent(open)

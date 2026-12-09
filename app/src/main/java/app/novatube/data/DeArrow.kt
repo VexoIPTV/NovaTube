@@ -35,7 +35,7 @@ object DeArrow {
             try {
                 val request = Request.Builder()
                     .url("https://sponsor.ajay.app/api/branding?videoID=$videoId")
-                    .header("User-Agent", "NovaTube/1.0")
+                    .header("User-Agent", "VexoTube/1.0")
                     .build()
                 val text: String? = Net.client.newCall(request).execute().use { response ->
                     when {

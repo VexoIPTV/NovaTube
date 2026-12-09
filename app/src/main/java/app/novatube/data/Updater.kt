@@ -16,8 +16,8 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Prüft, ob auf GitHub eine neuere NovaTube-Version liegt, lädt sie und startet die Installation.
- * Android fragt vor dem Installieren selbst nach; beim ersten Mal muss NovaTube dafür erlaubt werden.
+ * Prüft, ob auf GitHub eine neuere VexoTube-Version liegt, lädt sie und startet die Installation.
+ * Android fragt vor dem Installieren selbst nach; beim ersten Mal muss VexoTube dafür erlaubt werden.
  */
 object Updater {
 
@@ -57,7 +57,7 @@ object Updater {
         if (!silent) status = "Prüfe …"
         try {
             val found = withContext(Dispatchers.IO) {
-                val request = Request.Builder().url(VERSION_URL).header("User-Agent", "NovaTube/1.0").build()
+                val request = Request.Builder().url(VERSION_URL).header("User-Agent", "VexoTube/1.0").build()
                 val text = Net.client.newCall(request).execute().use { response ->
                     if (response.isSuccessful) response.body?.string() else null
                 } ?: return@withContext null
@@ -72,7 +72,7 @@ object Updater {
                 announce = true
             } else {
                 available = null
-                if (!silent) status = "NovaTube ist aktuell"
+                if (!silent) status = "VexoTube ist aktuell"
             }
         } catch (e: Exception) {
             if (!silent) status = "Update-Prüfung fehlgeschlagen"
@@ -88,14 +88,14 @@ object Updater {
 
         // Ohne diese Erlaubnis darf Android die Installation nicht starten.
         if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
-            status = "Bitte erlaube NovaTube erst „Apps installieren“ (Android-Einstellungen), dann nochmal drücken."
+            status = "Bitte erlaube VexoTube erst „Apps installieren“ (Android-Einstellungen), dann nochmal drücken."
             try {
                 context.startActivity(
                     Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             } catch (e: Exception) {
-                status = "Erlaube NovaTube in den Android-Einstellungen unter „Sicherheit“ das Installieren unbekannter Apps."
+                status = "Erlaube VexoTube in den Android-Einstellungen unter „Sicherheit“ das Installieren unbekannter Apps."
             }
             return
         }
@@ -106,7 +106,7 @@ object Updater {
             val file = withContext(Dispatchers.IO) {
                 val dir = File(context.cacheDir, "update").apply { mkdirs() }
                 val out = File(dir, "NovaTube.apk")
-                val request = Request.Builder().url(APK_URL).header("User-Agent", "NovaTube/1.0").build()
+                val request = Request.Builder().url(APK_URL).header("User-Agent", "VexoTube/1.0").build()
                 Net.client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}")
                     val body = response.body ?: throw IllegalStateException("leer")

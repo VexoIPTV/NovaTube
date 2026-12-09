@@ -332,7 +332,7 @@ object Store {
         return o.toString()
     }
 
-    /** Spielt ein Backup ein. Liefert true, wenn der Text ein gültiges NovaTube-Backup war. */
+    /** Spielt ein Backup ein. Liefert true, wenn der Text ein gültiges VexoTube-Backup war. */
     fun importJson(text: String): Boolean {
         return try {
             val o = JSONObject(text)

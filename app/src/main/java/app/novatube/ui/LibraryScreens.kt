@@ -230,7 +230,7 @@ fun SettingsScreen() {
     val scope = rememberCoroutineScope()
     var backupMessage by remember { mutableStateOf<String?>(null) }
     val backupFile = remember {
-        File(context.getExternalFilesDir(null) ?: context.filesDir, "NovaTube-Backup.json")
+        File(context.getExternalFilesDir(null) ?: context.filesDir, "VexoTube-Backup.json")
     }
     LaunchedEffect(Unit) {
         delay(250)
@@ -449,7 +449,7 @@ fun SettingsScreen() {
                         backupMessage = when {
                             text == null -> "Keine Backup-Datei gefunden"
                             Store.importJson(text) -> "Backup eingespielt"
-                            else -> "Das ist kein gültiges NovaTube-Backup"
+                            else -> "Das ist kein gültiges VexoTube-Backup"
                         }
                     }
                 },
@@ -466,8 +466,8 @@ fun SettingsScreen() {
         item {
             Text(
                 modifier = Modifier.padding(top = 10.dp),
-                text = "NovaTube " + Updater.installedName(context) + " · Die Inhalte stammen von YouTube und gehören den jeweiligen Rechteinhabern. " +
-                    "NovaTube ist kein Produkt von YouTube oder Google. " +
+                text = "VexoTube " + Updater.installedName(context) + " · Die Inhalte stammen von YouTube und gehören den jeweiligen Rechteinhabern. " +
+                    "VexoTube ist kein Produkt von YouTube oder Google. " +
                     "Das Überspringen von Abschnitten nutzt die Community-Datenbank von SponsorBlock, die Dislike-Zahlen stammen von Return YouTube Dislike.",
                 style = Type.meta,
                 color = Pal.TextDim,

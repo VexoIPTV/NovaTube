@@ -94,7 +94,7 @@ fun Sidebar(
             }
             if (expanded) {
                 Spacer(Modifier.width(10.dp))
-                Text("NovaTube", style = Type.rowTitle, color = Pal.Text, maxLines = 1)
+                Text("VexoTube", style = Type.rowTitle, color = Pal.Text, maxLines = 1)
             }
         }
         Spacer(Modifier.height(10.dp))

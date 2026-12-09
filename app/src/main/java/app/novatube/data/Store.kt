@@ -203,6 +203,11 @@ object Store {
         remotePref.value = value
     }
 
+    /** Würfelt eine neue PIN für die Handy-Fernbedienung. */
+    fun newRemotePin() {
+        remotePinPref.value = (1000..9999).random().toString()
+    }
+
     fun setSponsorCategory(category: String, enabled: Boolean) {
         val set = sponsorCategories().toMutableSet()
         if (enabled) set.add(category) else set.remove(category)

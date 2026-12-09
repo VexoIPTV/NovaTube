@@ -78,15 +78,36 @@ import app.novatube.data.SponsorBlock
 import app.novatube.data.Store
 import app.novatube.data.VideoItem
 import app.novatube.data.YouTubeRepo
+import app.novatube.player.Chapter
 import app.novatube.player.PlayerController
+import app.novatube.player.PlaybackPlan
 import kotlinx.coroutines.delay
 
-private enum class Panel { Quality, Speed, Subtitles, Related }
+private enum class Panel { Quality, Speed, Subtitles, Related, More, Chapters, Sleep, Info }
+
+private val sleepOptions = listOf(0, 15, 30, 45, 60, 90)
 
 private val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 
 private fun speedText(v: Float): String =
     if (v == v.toInt().toFloat()) "${v.toInt()}×" else v.toString().replace('.', ',') + "×"
+
+private fun sleepText(ms: Long): String {
+    val minutes = (ms + 59_999L) / 60_000L
+    return "$minutes min"
+}
+
+/** Zeile unter dem Kanalnamen: Aufrufe, Gefällt mir und Gefällt nicht (soweit bekannt). */
+private fun voteLine(controller: PlayerController, plan: PlaybackPlan?): String {
+    val parts = ArrayList<String>()
+    val info = plan?.info
+    if (info != null && info.viewCount >= 0) Fmt.views(info.viewCount)?.let { parts.add(it) }
+    val votes = controller.votes
+    val likes = if (votes != null && votes.likes >= 0) votes.likes else info?.likeCount ?: -1L
+    if (likes >= 0) parts.add("👍 " + Fmt.count(likes))
+    if (votes != null && votes.dislikes >= 0) parts.add("👎 " + Fmt.count(votes.dislikes))
+    return parts.joinToString("   ")
+}
 
 /** Versucht mehrmals, den Fokus zu setzen (die Ziel-Ansicht ist evtl. noch nicht im Baum). */
 private suspend fun FocusRequester.requestWhenReady() {
@@ -321,6 +342,20 @@ fun WatchScreen(
                 if (down && next != null) onOpenVideo(next)
                 return true
             }
+            AKeyEvent.KEYCODE_CHANNEL_UP -> {
+                if (down) {
+                    controller.seekChapter(true)
+                    showControls()
+                }
+                return true
+            }
+            AKeyEvent.KEYCODE_CHANNEL_DOWN -> {
+                if (down) {
+                    controller.seekChapter(false)
+                    showControls()
+                }
+                return true
+            }
         }
 
         if (panel != null || showNext) return false
@@ -394,7 +429,10 @@ fun WatchScreen(
                     subtitleView?.setFractionalTextSize(0.06f)
                 }
             },
-            update = { it.keepScreenOn = true },
+            update = {
+                it.keepScreenOn = true
+                it.subtitleView?.setFractionalTextSize(0.06f * Store.subtitleScale / 100f)
+            },
         )
 
         // Beim Laden: Vorschaubild, Titel und Spinner.
@@ -413,6 +451,8 @@ fun WatchScreen(
                 Text(video.title, style = Type.hero, color = Pal.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(4.dp))
                 Text(video.channel, style = Type.body, color = Pal.TextDim)
+                Spacer(Modifier.height(10.dp))
+                Text(controller.phase, style = Type.body, color = Pal.TextDim)
             }
         }
 
@@ -469,6 +509,14 @@ fun WatchScreen(
                 related = related,
                 onClose = { closePanel() },
                 onOpenVideo = onOpenVideo,
+                onSwitch = {
+                    lastPanel = it
+                    panel = it
+                },
+                onOpenChannel = { url ->
+                    closePanel()
+                    onOpenChannel(url)
+                },
             )
         }
 
@@ -518,6 +566,20 @@ fun WatchScreen(
                     )
                     Spacer(Modifier.width(12.dp))
                     NovaButton(text = "Zurück", onClick = onBack)
+                }
+                if (controller.diagnostics.isNotEmpty()) {
+                    Spacer(Modifier.height(22.dp))
+                    Column(
+                        Modifier
+                            .padding(horizontal = 80.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0x22FFFFFF))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        for (line in controller.diagnostics.takeLast(9)) {
+                            Text(line, style = Type.meta, color = Pal.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
             }
         }
@@ -581,6 +643,11 @@ private fun ControlsOverlay(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(video.channel, style = Type.body, color = Pal.TextDim, maxLines = 1)
+                val meta = remember(controller.votes, plan) { voteLine(controller, plan) }
+                if (meta.isNotEmpty()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(meta, style = Type.meta, color = Pal.TextDim, maxLines = 1)
+                }
             }
             Spacer(Modifier.width(24.dp))
             Column(horizontalAlignment = Alignment.End) {
@@ -594,6 +661,10 @@ private fun ControlsOverlay(
                     Spacer(Modifier.height(6.dp))
                     Chip("UT · $subtitle")
                 }
+                if (controller.sleepEndsAt > 0L) {
+                    Spacer(Modifier.height(6.dp))
+                    Chip("Schlaf-Timer · " + sleepText(controller.sleepLeftMs))
+                }
             }
         }
 
@@ -606,7 +677,19 @@ private fun ControlsOverlay(
         ) {
             Row(Modifier.fillMaxWidth()) {
                 Text(Fmt.clock(position), style = Type.meta, color = Pal.Text)
-                Spacer(Modifier.weight(1f))
+                val chapter = controller.chapters.lastOrNull { it.startMs <= position }
+                if (chapter != null) {
+                    Text(
+                        "   ·   " + chapter.title,
+                        style = Type.meta,
+                        color = Pal.Text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
                 Text(
                     if (controller.isLive) "LIVE" else Fmt.clock(duration),
                     style = Type.meta,
@@ -618,6 +701,7 @@ private fun ControlsOverlay(
                 durationMs = duration,
                 bufferedMs = controller.bufferedMs,
                 segments = controller.segments,
+                chapters = controller.chapters,
                 enabled = !controller.isLive,
                 modifier = Modifier.focusRequester(seekFocus),
                 onFocusChange = onSeekFocusChange,
@@ -661,10 +745,8 @@ private fun ControlsOverlay(
                     Spacer(Modifier.width(8.dp))
                     NovaButton("Vorschläge", { onOpenPanel(Panel.Related) })
                 }
-                if (!channelUrl.isNullOrBlank()) {
-                    Spacer(Modifier.width(8.dp))
-                    NovaButton("Kanal", { onOpenChannel(channelUrl) })
-                }
+                Spacer(Modifier.width(8.dp))
+                NovaButton("Mehr", { onOpenPanel(Panel.More) })
             }
         }
     }
@@ -720,6 +802,7 @@ private fun SeekBar(
     durationMs: Long,
     bufferedMs: Long,
     segments: List<SponsorBlock.Segment>,
+    chapters: List<Chapter>,
     enabled: Boolean,
     modifier: Modifier = Modifier,
     onFocusChange: (Boolean) -> Unit,
@@ -760,6 +843,11 @@ private fun SeekBar(
                 val w = (size.width * (b - a)).coerceAtLeast(2.dp.toPx())
                 drawRect(Pal.Green.copy(alpha = 0.95f), Offset(size.width * a, top), Size(w, h))
             }
+            for (chapter in chapters) {
+                if (chapter.startMs <= 0L) continue
+                val x = size.width * (chapter.startMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                drawRect(Pal.Bg, Offset(x - 1.5.dp.toPx(), top), Size(3.dp.toPx(), h))
+            }
             if (focused) {
                 drawCircle(Pal.Accent, 11.dp.toPx(), Offset(playedWidth, size.height / 2f))
             }
@@ -776,6 +864,8 @@ private fun SidePanel(
     related: List<VideoItem>,
     onClose: () -> Unit,
     onOpenVideo: (VideoItem) -> Unit,
+    onSwitch: (Panel) -> Unit,
+    onOpenChannel: (String) -> Unit,
 ) {
     val plan = controller.plan
     val listState = rememberLazyListState()
@@ -786,6 +876,10 @@ private fun SidePanel(
         Panel.Speed -> "Wiedergabetempo"
         Panel.Subtitles -> "Untertitel"
         Panel.Related -> "Vorschläge"
+        Panel.More -> "Mehr"
+        Panel.Chapters -> "Kapitel"
+        Panel.Sleep -> "Schlaf-Timer"
+        Panel.Info -> "Statistik"
     }
 
     val startIndex = when (kind) {
@@ -795,11 +889,12 @@ private fun SidePanel(
             val label = controller.subtitleLabel
             if (label == null) 0 else (plan?.subtitles?.indexOfFirst { it.label == label } ?: -1) + 1
         }
-        Panel.Related -> 0
+        Panel.Chapters -> controller.chapters.indexOf(controller.currentChapter).coerceAtLeast(0)
+        Panel.Sleep, Panel.Related, Panel.More, Panel.Info -> 0
     }
 
     LaunchedEffect(kind) {
-        if (startIndex > 0) listState.scrollToItem(startIndex)
+        listState.scrollToItem(startIndex)
         initial.requestWhenReady()
     }
 
@@ -885,6 +980,87 @@ private fun SidePanel(
                             onClick = { onOpenVideo(item) },
                             focusRequester = if (index == 0) initial else null,
                         )
+                    }
+                }
+                Panel.More -> {
+                    val channelUrl = plan?.info?.uploaderUrl
+                    val hasChapters = controller.chapters.isNotEmpty()
+                    if (hasChapters) {
+                        item { PanelItem("Kapitel", false, { onSwitch(Panel.Chapters) }, initial) }
+                    }
+                    item {
+                        PanelItem(
+                            "Schlaf-Timer" + if (controller.sleepEndsAt > 0L) " · " + sleepText(controller.sleepLeftMs) else "",
+                            controller.sleepEndsAt > 0L,
+                            { onSwitch(Panel.Sleep) },
+                            if (hasChapters) null else initial,
+                        )
+                    }
+                    item { PanelItem("Statistik und Ladeprotokoll", false, { onSwitch(Panel.Info) }, null) }
+                    if (!channelUrl.isNullOrBlank()) {
+                        item { PanelItem("Zum Kanal", false, { onOpenChannel(channelUrl) }, null) }
+                    }
+                }
+                Panel.Chapters -> {
+                    val current = controller.currentChapter
+                    itemsIndexed(controller.chapters) { index, chapter ->
+                        PanelItem(
+                            text = Fmt.clock(chapter.startMs) + "  " + chapter.title,
+                            selected = chapter == current,
+                            onClick = {
+                                controller.seekTo(chapter.startMs)
+                                onClose()
+                            },
+                            focusRequester = if (index == startIndex) initial else null,
+                        )
+                    }
+                }
+                Panel.Sleep -> {
+                    itemsIndexed(sleepOptions) { index, minutes ->
+                        PanelItem(
+                            text = if (minutes == 0) "Aus" else "$minutes Minuten",
+                            selected = minutes == 0 && controller.sleepEndsAt == 0L,
+                            onClick = {
+                                controller.setSleepTimer(minutes)
+                                onClose()
+                            },
+                            focusRequester = if (index == 0) initial else null,
+                        )
+                    }
+                    item {
+                        Text(
+                            "Hält die Wiedergabe nach der gewählten Zeit an.",
+                            style = Type.meta,
+                            color = Pal.TextDim,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                }
+                Panel.Info -> {
+                    // Die Werte ändern sich laufend; das Lesen der Position löst die Aktualisierung aus.
+                    val refresh = controller.positionMs
+                    val lines = if (refresh >= 0L) controller.statsLines() else emptyList()
+                    item { PanelItem("Schließen", false, onClose, initial) }
+                    for ((name, value) in lines) {
+                        item {
+                            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                                Text(name, style = Type.meta, color = Pal.TextDim, modifier = Modifier.width(120.dp))
+                                Text(value, style = Type.meta, color = Pal.Text)
+                            }
+                        }
+                    }
+                    if (controller.diagnostics.isNotEmpty()) {
+                        item {
+                            Text(
+                                "Ladeprotokoll",
+                                style = Type.button,
+                                color = Pal.Text,
+                                modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
+                            )
+                        }
+                        for (line in controller.diagnostics) {
+                            item { Text(line, style = Type.meta, color = Pal.TextDim) }
+                        }
                     }
                 }
             }

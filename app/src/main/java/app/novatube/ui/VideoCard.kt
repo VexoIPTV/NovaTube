@@ -16,6 +16,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import app.novatube.data.ChannelItem
 import app.novatube.data.Fmt
 import app.novatube.data.VideoItem
+import app.novatube.data.YouTubeRepo
+import kotlinx.coroutines.delay
 
 /** Videokarte im 16:9-Format mit Dauer-Abzeichen, optionalem Fortschrittsbalken und zwei Textzeilen darunter. */
 @Composable
@@ -39,6 +46,13 @@ fun VideoCard(
     focusRequester: FocusRequester? = null,
     onFocusChange: (Boolean) -> Unit = {},
 ) {
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(focused, video.url) {
+        if (focused && !video.isLive) {
+            delay(450)
+            YouTubeRepo.prefetch(video.url)
+        }
+    }
     Column(modifier) {
         Focusable(
             onClick = onClick,
@@ -47,7 +61,10 @@ fun VideoCard(
                 .aspectRatio(16f / 9f)
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
             shape = RoundedCornerShape(12.dp),
-            onFocusChange = onFocusChange,
+            onFocusChange = {
+                focused = it
+                onFocusChange(it)
+            },
         ) { _ ->
             Thumb(video.thumbnail, Modifier.fillMaxSize())
             if (video.isLive) {

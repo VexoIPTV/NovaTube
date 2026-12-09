@@ -23,11 +23,17 @@ object Store {
     private val sponsorState = mutableStateOf(true)
     private val autoplayState = mutableStateOf(true)
     private val subtitlesState = mutableStateOf(false)
+    private val subtitleScaleState = mutableIntStateOf(100)
+    private val dislikesState = mutableStateOf(true)
 
     val maxHeight: Int get() = maxHeightState.intValue
     val sponsorBlock: Boolean get() = sponsorState.value
     val autoplay: Boolean get() = autoplayState.value
     val autoSubtitles: Boolean get() = subtitlesState.value
+
+    /** Untertitelgröße in Prozent (100 = normal). */
+    val subtitleScale: Int get() = subtitleScaleState.intValue
+    val showDislikes: Boolean get() = dislikesState.value
 
     fun init(context: Context) {
         prefs = context.applicationContext.getSharedPreferences("novatube", Context.MODE_PRIVATE)
@@ -35,6 +41,8 @@ object Store {
         sponsorState.value = prefs.getBoolean("sponsorBlock", true)
         autoplayState.value = prefs.getBoolean("autoplay", true)
         subtitlesState.value = prefs.getBoolean("autoSubtitles", false)
+        subtitleScaleState.intValue = prefs.getInt("subtitleScale", 100)
+        dislikesState.value = prefs.getBoolean("showDislikes", true)
 
         history.clear()
         history.addAll(readHistory())
@@ -64,6 +72,16 @@ object Store {
     fun setAutoSubtitles(value: Boolean) {
         subtitlesState.value = value
         prefs.edit().putBoolean("autoSubtitles", value).apply()
+    }
+
+    fun setSubtitleScale(value: Int) {
+        subtitleScaleState.intValue = value
+        prefs.edit().putInt("subtitleScale", value).apply()
+    }
+
+    fun setShowDislikes(value: Boolean) {
+        dislikesState.value = value
+        prefs.edit().putBoolean("showDislikes", value).apply()
     }
 
     // ---------- Verlauf ----------

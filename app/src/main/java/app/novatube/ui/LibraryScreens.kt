@@ -211,6 +211,8 @@ private val heightOptions = listOf(480, 720, 1080, 1440, 2160)
 
 private fun heightLabel(h: Int): String = if (h >= 2160) "4K (2160p)" else "${h}p"
 
+private val subtitleScales = listOf(75, 100, 125, 150, 200)
+
 @Composable
 fun SettingsScreen() {
     val firstFocus = remember { FocusRequester() }
@@ -274,6 +276,25 @@ fun SettingsScreen() {
         }
         item {
             SettingRow(
+                title = "Untertitelgröße",
+                subtitle = "Größe des Untertiteltexts im Player.",
+                value = "${Store.subtitleScale} %",
+                onClick = {
+                    val index = subtitleScales.indexOf(Store.subtitleScale)
+                    Store.setSubtitleScale(subtitleScales[(index + 1) % subtitleScales.size])
+                },
+            )
+        }
+        item {
+            SettingRow(
+                title = "Gefällt-nicht-Zahlen",
+                subtitle = "Zeigt im Player die Anzahl der Dislikes (Daten von Return YouTube Dislike).",
+                value = if (Store.showDislikes) "An" else "Aus",
+                onClick = { Store.setShowDislikes(!Store.showDislikes) },
+            )
+        }
+        item {
+            SettingRow(
                 title = "Verlauf löschen",
                 subtitle = "Entfernt alle angesehenen Videos und Fortsetzungs-Positionen.",
                 value = "${Store.history.size} Einträge",
@@ -291,9 +312,9 @@ fun SettingsScreen() {
         item {
             Text(
                 modifier = Modifier.padding(top = 10.dp),
-                text = "NovaTube 1.0.0 · Die Inhalte stammen von YouTube und gehören den jeweiligen Rechteinhabern. " +
+                text = "NovaTube 1.1.0 · Die Inhalte stammen von YouTube und gehören den jeweiligen Rechteinhabern. " +
                     "NovaTube ist kein Produkt von YouTube oder Google. " +
-                    "Das Überspringen von Abschnitten nutzt die Community-Datenbank von SponsorBlock.",
+                    "Das Überspringen von Abschnitten nutzt die Community-Datenbank von SponsorBlock, die Dislike-Zahlen stammen von Return YouTube Dislike.",
                 style = Type.meta,
                 color = Pal.TextDim,
             )

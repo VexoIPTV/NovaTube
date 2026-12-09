@@ -1,7 +1,10 @@
 package app.novatube.data
 
 import android.net.Uri
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -128,8 +131,53 @@ object YouTubeRepo {
 
     // ---------- Video ----------
 
-    suspend fun streamInfo(url: String): StreamInfo = withContext(Dispatchers.IO) {
-        StreamInfo.getInfo(service, url)
+    // Videoinfos werden kurz zwischengespeichert. Wer ein Video fokussiert, löst das Laden schon
+    // vorab aus (prefetch); öffnet er es dann, ist die Antwort meist schon da.
+    private class CachedInfo(val deferred: Deferred<StreamInfo>, val createdAt: Long)
+
+    private val infoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val infoCache = LinkedHashMap<String, CachedInfo>()
+    private const val INFO_TTL_MS = 15 * 60 * 1000L
+    private const val INFO_MAX = 16
+
+    private fun infoFor(url: String, fresh: Boolean): Deferred<StreamInfo> {
+        val key = videoIdOf(url)
+        val now = System.currentTimeMillis()
+        synchronized(infoCache) {
+            val hit = infoCache[key]
+            if (!fresh && hit != null && now - hit.createdAt < INFO_TTL_MS && !hit.deferred.isCancelled) {
+                return hit.deferred
+            }
+            val job = infoScope.async { StreamInfo.getInfo(service, url) }
+            job.invokeOnCompletion { error ->
+                if (error != null) {
+                    synchronized(infoCache) {
+                        if (infoCache[key]?.deferred === job) infoCache.remove(key)
+                    }
+                }
+            }
+            infoCache.remove(key)
+            infoCache[key] = CachedInfo(job, now)
+            while (infoCache.size > INFO_MAX) {
+                val oldest = infoCache.keys.first()
+                infoCache.remove(oldest)
+            }
+            return job
+        }
+    }
+
+    suspend fun streamInfo(url: String, fresh: Boolean = false): StreamInfo =
+        infoFor(url, fresh).await()
+
+    /** Lädt die Videoinfos schon im Hintergrund vor (Fehler werden ignoriert). */
+    fun prefetch(url: String) {
+        if (url.isBlank()) return
+        infoFor(url, false)
+    }
+
+    /** Verwirft gespeicherte Infos, z. B. wenn die Stream-Adressen nicht mehr gehen. */
+    fun forget(url: String) {
+        synchronized(infoCache) { infoCache.remove(videoIdOf(url)) }
     }
 
     fun related(info: StreamInfo): List<VideoItem> =

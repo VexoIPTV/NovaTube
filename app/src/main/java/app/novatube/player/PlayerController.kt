@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.media3.common.AudioAttributes
@@ -20,40 +21,65 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.dash.DashMediaSource
+import androidx.media3.exoplayer.dash.manifest.DashManifestParser
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.source.SingleSampleMediaSource
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
+import app.novatube.data.Dislikes
 import app.novatube.data.SponsorBlock
 import app.novatube.data.Store
 import app.novatube.data.VideoItem
 import app.novatube.data.YouTubeRepo
 import kotlinx.coroutines.CancellationException
-import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import org.schabi.newpipe.extractor.services.youtube.dashmanifestcreators.YoutubeProgressiveDashManifestCreator
+import org.schabi.newpipe.extractor.stream.Stream
 import org.schabi.newpipe.extractor.stream.VideoStream
+import java.io.ByteArrayInputStream
 import java.util.Locale
+
+/** Ein Kapitel eines Videos (aus den Zeitmarken der Beschreibung). */
+data class Chapter(val startMs: Long, val title: String)
 
 /**
  * Steuert den ExoPlayer für genau ein Video. Die Oberfläche liest nur die State-Felder
  * (isPlaying, positionMs, error ...) und ruft die kleinen Funktionen darunter auf.
  *
- * Ablauf: Streams laden -> Liste von Abspiel-Versuchen bauen (gewählte Qualität, dann niedrigere,
- * dann Video mit Ton, dann HLS) -> bei einem Fehler automatisch den nächsten Versuch starten.
+ * Ablauf: Videoinfos laden (meist schon vorgeladen) -> Schnelltest, welche Anfrage-Art YouTube
+ * annimmt -> Liste von Abspiel-Versuchen bauen (gewählte Qualität in kleinen Stücken per DASH,
+ * dann niedrigere Qualitäten, dann Video mit Ton, dann HLS) -> bei einem Fehler sofort den
+ * nächsten Versuch starten.
  */
 class PlayerController(context: Context) {
 
     private class Attempt(
         val description: String,
+        val tech: String,
         val quality: QualityOption?,
         val build: () -> MediaSource,
     )
+
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val loadPolicy = YoutubeDataSource.FastFailPolicy()
 
     val player: ExoPlayer = ExoPlayer.Builder(context)
         .setRenderersFactory(DefaultRenderersFactory(context).setEnableDecoderFallback(true))
         .setLoadControl(
             DefaultLoadControl.Builder()
-                .setBufferDurationsMs(25_000, 80_000, 2_000, 4_000)
+                .setBufferDurationsMs(20_000, 60_000, 1_000, 2_500)
+                .setPrioritizeTimeOverSizeThresholds(true)
                 .build(),
         )
         .setAudioAttributes(
@@ -69,6 +95,8 @@ class PlayerController(context: Context) {
     // ---------- Zustand für die Oberfläche ----------
 
     var loading by mutableStateOf(true)
+        private set
+    var phase by mutableStateOf("Videoinformationen laden …")
         private set
     var error by mutableStateOf<String?>(null)
         private set
@@ -98,12 +126,28 @@ class PlayerController(context: Context) {
         private set
     var segments by mutableStateOf<List<SponsorBlock.Segment>>(emptyList())
         private set
+    var chapters by mutableStateOf<List<Chapter>>(emptyList())
+        private set
+    var votes by mutableStateOf<Dislikes.Votes?>(null)
+        private set
     var notice by mutableStateOf<String?>(null)
         private set
+
+    /** Zeitpunkt (SystemClock.elapsedRealtime), zu dem der Schlaf-Timer die Wiedergabe anhält; 0 = aus. */
+    var sleepEndsAt by mutableLongStateOf(0L)
+        private set
+    var sleepLeftMs by mutableLongStateOf(0L)
+        private set
+
+    /** Protokoll des Ladevorgangs (Zeiten, Testergebnisse, Fehler); wird bei Problemen angezeigt. */
+    val diagnostics = mutableStateListOf<String>()
 
     val isLive: Boolean get() = plan?.isLive == true
     val isBuffering: Boolean
         get() = loading || (error == null && !ended && state == Player.STATE_BUFFERING)
+
+    val currentChapter: Chapter?
+        get() = chapters.lastOrNull { it.startMs <= positionMs }
 
     // ---------- Intern ----------
 
@@ -115,6 +159,15 @@ class PlayerController(context: Context) {
     private val skipped = HashSet<Long>()
     private var noticeUntil = 0L
     private var released = false
+    private var loadToken = 0
+    private var knownModes: List<YoutubeDataSource.Mode> = emptyList()
+
+    // Zeitmessung für die Statistik
+    private var loadStartedAt = 0L
+    private var infoMs = -1L
+    private var probeMs = -1L
+    private var firstFrameMs = -1L
+    private var waitingForFirstFrame = false
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -128,7 +181,14 @@ class PlayerController(context: Context) {
         override fun onPlaybackStateChanged(playbackState: Int) {
             state = playbackState
             ended = playbackState == Player.STATE_ENDED
-            if (playbackState == Player.STATE_READY) applyPendingSubtitle()
+            if (playbackState == Player.STATE_READY) {
+                applyPendingSubtitle()
+                if (waitingForFirstFrame) {
+                    waitingForFirstFrame = false
+                    firstFrameMs = SystemClock.elapsedRealtime() - loadStartedAt
+                    log("Wiedergabe bereit nach ${seconds(firstFrameMs)}")
+                }
+            }
         }
 
         override fun onTracksChanged(tracks: Tracks) {
@@ -148,34 +208,83 @@ class PlayerController(context: Context) {
             .build()
     }
 
+    private fun seconds(ms: Long): String = String.format(Locale.US, "%.1f s", ms / 1000.0)
+
+    private fun log(line: String) {
+        if (diagnostics.size > 40) diagnostics.removeAt(0)
+        diagnostics.add(line)
+    }
+
     // ---------- Laden ----------
 
-    suspend fun load(item: VideoItem) {
+    /** Lädt das Video und startet die Wiedergabe. [fresh] holt die Stream-Adressen neu von YouTube. */
+    suspend fun load(item: VideoItem, fresh: Boolean = false) {
+        val token = ++loadToken
         video = item
         loading = true
         error = null
+        diagnostics.clear()
+        phase = "Videoinformationen laden …"
+        loadStartedAt = SystemClock.elapsedRealtime()
+        infoMs = -1L
+        probeMs = -1L
+        firstFrameMs = -1L
+        waitingForFirstFrame = false
+        segments = emptyList()
+        chapters = emptyList()
+        votes = null
+        skipped.clear()
+
+        val id = item.id.ifBlank { YouTubeRepo.videoIdOf(item.url) }
+
+        // Sponsorblock und Dislikes laufen parallel zum Start und bremsen ihn nicht.
+        scope.launch {
+            val found = if (Store.sponsorBlock) SponsorBlock.segments(id) else emptyList()
+            if (token == loadToken) segments = found
+        }
+        scope.launch {
+            val found = if (Store.showDislikes) Dislikes.votes(id) else null
+            if (token == loadToken) votes = found
+        }
+
         val info = try {
-            YouTubeRepo.streamInfo(item.url)
+            YouTubeRepo.streamInfo(item.url, fresh)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (token != loadToken) return
             loading = false
             error = YouTubeRepo.friendlyError(e)
+            log("Videoinformationen fehlgeschlagen: ${e.javaClass.simpleName}")
             return
         }
+        if (token != loadToken) return
+        infoMs = SystemClock.elapsedRealtime() - loadStartedAt
+        log("Videoinformationen: ${seconds(infoMs)}")
 
         val p = Streams.plan(info)
         plan = p
-        loading = false
+        chapters = info.streamSegments
+            .filter { it.title != null && it.startTimeSeconds >= 0 }
+            .map { Chapter(it.startTimeSeconds * 1000L, it.title.orEmpty()) }
+            .sortedBy { it.startMs }
 
         val preferred = Streams.pickQuality(p, Store.maxHeight)
+
+        // Schnelltest: welche Anfrage-Art nimmt YouTube für diesen Stream an?
+        phase = "Verbindung zu YouTube prüfen …"
+        val probeStart = SystemClock.elapsedRealtime()
+        knownModes = probeModes(p, preferred)
+        probeMs = SystemClock.elapsedRealtime() - probeStart
+        if (token != loadToken) return
+
         attempts = buildAttempts(p, preferred)
         if (attempts.isEmpty()) {
+            loading = false
             error = "Für dieses Video gibt es keinen abspielbaren Stream."
             return
         }
 
-        val id = item.id.ifBlank { YouTubeRepo.videoIdOf(item.url) }
         val resume = if (p.isLive) {
             0L
         } else {
@@ -191,31 +300,72 @@ class PlayerController(context: Context) {
             }
         }
 
+        phase = "Wiedergabe starten …"
         attemptIndex = 0
         startPositionMs = resume
+        waitingForFirstFrame = true
+        loading = false
         startAttempt(resume)
+    }
 
-        if (Store.sponsorBlock && !p.isLive) {
-            segments = SponsorBlock.segments(id)
+    /** Testet Video und Ton der Wunschqualität mit allen Anfrage-Arten und liefert die, die klappen. */
+    private suspend fun probeModes(p: PlaybackPlan, preferred: QualityOption?): List<YoutubeDataSource.Mode> {
+        val audio = p.audio
+        if (p.isLive || preferred == null || audio == null) return emptyList()
+        val videoUrl = preferred.stream.content
+        val audioUrl = audio.content
+        val result = withTimeoutOrNull(7_000L) {
+            coroutineScope {
+                val v = async { StreamProbe.probeAll(videoUrl, YoutubeDataSource.modesFor(videoUrl)) }
+                val a = async { StreamProbe.probeAll(audioUrl, YoutubeDataSource.modesFor(audioUrl)) }
+                Pair(v.await(), a.await())
+            }
+        }
+        if (result == null) {
+            log("Schnelltest: keine Antwort innerhalb von 7 s")
+            return emptyList()
+        }
+        val (video, sound) = result
+        log("Test ${preferred.label}: " + video.joinToString(" · ") { "${it.text} (${it.millis} ms)" })
+        log("Test Ton: " + sound.joinToString(" · ") { "${it.text} (${it.millis} ms)" })
+        return YoutubeDataSource.modesFor(videoUrl).filter { mode ->
+            video.any { it.mode == mode && it.ok } && sound.any { it.mode == mode && it.ok }
         }
     }
 
     // ---------- Abspiel-Versuche ----------
 
-    private fun modesFor(url: String): List<YoutubeDataSource.Mode> =
-        if (YoutubeParsingHelper.isWebStreamingUrl(url)) {
-            listOf(YoutubeDataSource.Mode.RangeParam, YoutubeDataSource.Mode.RangeHeader)
-        } else {
-            listOf(YoutubeDataSource.Mode.RangeHeader)
-        }
+    private fun modesToTry(url: String, count: Int): List<YoutubeDataSource.Mode> {
+        val all = YoutubeDataSource.modesFor(url)
+        val usable = knownModes.filter { it in all }
+        return (if (usable.isNotEmpty()) usable else all).take(count)
+    }
 
     private fun progressive(url: String, mode: YoutubeDataSource.Mode): MediaSource =
         ProgressiveMediaSource.Factory(YoutubeDataSource.factory(mode))
+            .setLoadErrorHandlingPolicy(loadPolicy)
             .createMediaSource(MediaItem.fromUri(url))
+
+    /** Wie NewPipe: aus einem normalen Stream wird ein kleines DASH-Manifest, damit in kleinen Stücken geladen wird. */
+    private fun dash(stream: Stream, durationSec: Long, mode: YoutubeDataSource.Mode): MediaSource {
+        val xml = YoutubeProgressiveDashManifestCreator.fromProgressiveStreamingUrl(
+            stream.content,
+            stream.itagItem,
+            durationSec,
+        )
+        val manifest = DashManifestParser().parse(
+            Uri.parse(stream.content),
+            ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)),
+        )
+        return DashMediaSource.Factory(YoutubeDataSource.factory(mode))
+            .setLoadErrorHandlingPolicy(loadPolicy)
+            .createMediaSource(manifest, MediaItem.Builder().setMediaId("nova-" + stream.id).build())
+    }
 
     private fun subtitleSources(p: PlaybackPlan): List<MediaSource> {
         if (p.subtitles.isEmpty()) return emptyList()
         val factory = SingleSampleMediaSource.Factory(YoutubeDataSource.factory(YoutubeDataSource.Mode.Plain))
+            .setLoadErrorHandlingPolicy(loadPolicy)
             .setTreatLoadErrorsAsEndOfStream(true)
         val result = ArrayList<MediaSource>()
         for (option in p.subtitles) {
@@ -231,6 +381,13 @@ class PlayerController(context: Context) {
         return result
     }
 
+    private fun merged(p: PlaybackPlan, vararg main: MediaSource): MediaSource {
+        val all = ArrayList<MediaSource>()
+        all.addAll(main)
+        all.addAll(subtitleSources(p))
+        return if (all.size == 1) all[0] else MergingMediaSource(*all.toTypedArray())
+    }
+
     private fun buildAttempts(p: PlaybackPlan, preferred: QualityOption?): List<Attempt> {
         val list = ArrayList<Attempt>()
 
@@ -239,17 +396,25 @@ class PlayerController(context: Context) {
             if (audio != null && preferred != null) {
                 val start = p.qualities.indexOf(preferred).coerceAtLeast(0)
                 val ladder = p.qualities.drop(start).take(3)
-                for (q in ladder) {
-                    for (mode in modesFor(q.stream.content)) {
+                val durationSec = p.info.duration.coerceAtLeast(0L)
+                for ((index, q) in ladder.withIndex()) {
+                    val modes = modesToTry(q.stream.content, if (index == 0) 2 else 1)
+                    for (mode in modes) {
                         list.add(
-                            Attempt(q.label, q) {
-                                val picture = progressive(q.stream.content, mode)
-                                val sound = progressive(audio.content, mode)
-                                val all = ArrayList<MediaSource>()
-                                all.add(picture)
-                                all.add(sound)
-                                all.addAll(subtitleSources(p))
-                                MergingMediaSource(*all.toTypedArray())
+                            Attempt(q.label, "DASH · ${mode.label}", q) {
+                                merged(
+                                    p,
+                                    dash(q.stream, durationSec, mode),
+                                    dash(audio, durationSec, mode),
+                                )
+                            },
+                        )
+                    }
+                    if (index == 0 && modes.isNotEmpty()) {
+                        val mode = modes.first()
+                        list.add(
+                            Attempt(q.label, "Direkt · ${mode.label}", q) {
+                                merged(p, progressive(q.stream.content, mode), progressive(audio.content, mode))
                             },
                         )
                     }
@@ -258,19 +423,10 @@ class PlayerController(context: Context) {
 
             val muxed: VideoStream? = p.muxed
             if (muxed != null) {
-                for (mode in modesFor(muxed.content)) {
+                for (mode in modesToTry(muxed.content, 2)) {
                     list.add(
-                        Attempt("${muxed.height}p (Video mit Ton)", null) {
-                            val main = progressive(muxed.content, mode)
-                            val subs = subtitleSources(p)
-                            if (subs.isEmpty()) {
-                                main
-                            } else {
-                                val all = ArrayList<MediaSource>()
-                                all.add(main)
-                                all.addAll(subs)
-                                MergingMediaSource(*all.toTypedArray())
-                            }
+                        Attempt("${muxed.height}p (Video mit Ton)", "Direkt · ${mode.label}", null) {
+                            merged(p, progressive(muxed.content, mode))
                         },
                     )
                 }
@@ -280,8 +436,9 @@ class PlayerController(context: Context) {
         val hls = p.hlsUrl
         if (hls != null) {
             list.add(
-                Attempt("Automatisch (HLS)", null) {
+                Attempt("Automatisch (HLS)", "HLS", null) {
                     HlsMediaSource.Factory(YoutubeDataSource.factory(YoutubeDataSource.Mode.Plain))
+                        .setLoadErrorHandlingPolicy(loadPolicy)
                         .createMediaSource(MediaItem.fromUri(hls))
                 },
             )
@@ -297,6 +454,7 @@ class PlayerController(context: Context) {
         error = null
         ended = false
         if (subtitleLabel != null) pendingSubtitle = subtitleLabel
+        log("Versuch ${attemptIndex + 1}/${attempts.size}: ${attempt.description} (${attempt.tech})")
         try {
             val source = attempt.build()
             if (isLive) {
@@ -307,16 +465,19 @@ class PlayerController(context: Context) {
             player.prepare()
             player.playWhenReady = true
         } catch (e: Exception) {
+            log("Aufbau fehlgeschlagen: ${e.javaClass.simpleName} ${e.message.orEmpty().take(80)}")
             advanceOrFail(startMs, e.message)
         }
     }
 
     private fun handleError(e: PlaybackException) {
         val position = if (player.currentPosition > 0) player.currentPosition else startPositionMs
+        log("Fehler: ${shortReason(e)}")
         if (attemptIndex + 1 < attempts.size) {
             attemptIndex += 1
             startAttempt(position)
         } else {
+            loading = false
             error = describe(e)
         }
     }
@@ -326,8 +487,14 @@ class PlayerController(context: Context) {
             attemptIndex += 1
             startAttempt(position)
         } else {
+            loading = false
             error = "Das Video lässt sich nicht abspielen." + if (message.isNullOrBlank()) "" else " ($message)"
         }
+    }
+
+    private fun shortReason(e: PlaybackException): String {
+        val http = e.cause as? HttpDataSource.InvalidResponseCodeException
+        return if (http != null) "HTTP ${http.responseCode}" else e.errorCodeName
     }
 
     private fun describe(e: PlaybackException): String {
@@ -342,13 +509,17 @@ class PlayerController(context: Context) {
         }
     }
 
-    /** Startet die Wiedergabe nach einem Fehler neu, wieder bei der besten Qualität. */
+    /** Startet das Video nach einem Fehler komplett neu, mit frisch von YouTube geholten Adressen. */
     fun restartPlayback() {
-        val p = plan ?: return
+        val item = video ?: return
         val position = if (player.currentPosition > 0) player.currentPosition else startPositionMs
-        attempts = buildAttempts(p, Streams.pickQuality(p, Store.maxHeight))
-        attemptIndex = 0
-        startAttempt(position)
+        YouTubeRepo.forget(item.url)
+        player.stop()
+        scope.launch {
+            load(item, fresh = true)
+            // load() startet bei der gespeicherten Position; bei einem Neustart mitten im Video dort weitermachen.
+            if (position > 5_000L && !isLive && error == null) player.seekTo(position)
+        }
     }
 
     // ---------- Bedienung ----------
@@ -358,6 +529,8 @@ class PlayerController(context: Context) {
         val position = player.currentPosition
         attempts = buildAttempts(p, option)
         attemptIndex = 0
+        waitingForFirstFrame = true
+        loadStartedAt = SystemClock.elapsedRealtime()
         startAttempt(position)
     }
 
@@ -426,6 +599,65 @@ class PlayerController(context: Context) {
         positionMs = ms.coerceAtLeast(0L)
     }
 
+    /** Springt zum Anfang des nächsten bzw. aktuellen/vorherigen Kapitels. */
+    fun seekChapter(forward: Boolean) {
+        if (chapters.isEmpty()) return
+        val pos = player.currentPosition
+        val target = if (forward) {
+            chapters.firstOrNull { it.startMs > pos + 500L }?.startMs
+        } else {
+            chapters.lastOrNull { it.startMs < pos - 2_500L }?.startMs ?: 0L
+        }
+        if (target != null) seekTo(target)
+    }
+
+    // ---------- Schlaf-Timer ----------
+
+    /** Hält die Wiedergabe nach [minutes] Minuten an; 0 schaltet den Timer aus. */
+    fun setSleepTimer(minutes: Int) {
+        if (minutes <= 0) {
+            sleepEndsAt = 0L
+            sleepLeftMs = 0L
+        } else {
+            sleepEndsAt = SystemClock.elapsedRealtime() + minutes * 60_000L
+            sleepLeftMs = minutes * 60_000L
+        }
+    }
+
+    // ---------- Statistik ("Statistik für Nerds") ----------
+
+    fun statsLines(): List<Pair<String, String>> {
+        val lines = ArrayList<Pair<String, String>>()
+        val vf = player.videoFormat
+        val af = player.audioFormat
+        if (vf != null) {
+            val fps = if (vf.frameRate > 0f) " · ${vf.frameRate.toInt()} fps" else ""
+            val rate = if (vf.bitrate > 0) " · ${vf.bitrate / 1000} kbit/s" else ""
+            lines.add("Bild" to "${vf.width}×${vf.height}$fps$rate")
+            lines.add("Videocodec" to (vf.codecs ?: vf.sampleMimeType ?: "?"))
+        }
+        if (af != null) {
+            val rate = if (af.bitrate > 0) " · ${af.bitrate / 1000} kbit/s" else ""
+            lines.add("Ton" to "${af.codecs ?: af.sampleMimeType ?: "?"}$rate")
+        }
+        lines.add("Abspielweg" to (attempts.getOrNull(attemptIndex)?.tech ?: "–"))
+        val counters = player.videoDecoderCounters
+        if (counters != null) {
+            counters.ensureUpdated()
+            lines.add("Verworfene Bilder" to "${counters.droppedBufferCount}")
+        }
+        val buffered = ((bufferedMs - positionMs) / 1000L).coerceAtLeast(0L)
+        lines.add("Puffer" to "$buffered s")
+        val estimate = DefaultBandwidthMeter.getSingletonInstance(appContext).bitrateEstimate
+        if (estimate > 0) {
+            lines.add("Netzwerk (geschätzt)" to String.format(Locale.US, "%.1f Mbit/s", estimate / 1_000_000.0))
+        }
+        if (infoMs >= 0) lines.add("Videoinfos geladen" to seconds(infoMs))
+        if (probeMs >= 0) lines.add("Schnelltest" to seconds(probeMs))
+        if (firstFrameMs >= 0) lines.add("Start bis Bild" to seconds(firstFrameMs))
+        return lines
+    }
+
     // ---------- Takt (wird von der Oberfläche alle ~250 ms aufgerufen) ----------
 
     fun tick() {
@@ -435,7 +667,27 @@ class PlayerController(context: Context) {
         durationMs = if (d == C.TIME_UNSET) 0L else d
         bufferedMs = player.bufferedPosition.coerceAtLeast(0L)
         checkSponsor()
+        checkSleep()
         if (notice != null && SystemClock.uptimeMillis() > noticeUntil) notice = null
+    }
+
+    private fun showNotice(text: String, millis: Long = 3_000L) {
+        notice = text
+        noticeUntil = SystemClock.uptimeMillis() + millis
+    }
+
+    private fun checkSleep() {
+        val end = sleepEndsAt
+        if (end == 0L) return
+        val left = end - SystemClock.elapsedRealtime()
+        if (left <= 0L) {
+            sleepEndsAt = 0L
+            sleepLeftMs = 0L
+            player.pause()
+            showNotice("Schlaf-Timer: Wiedergabe angehalten", 6_000L)
+        } else {
+            sleepLeftMs = left
+        }
     }
 
     private fun checkSponsor() {
@@ -446,8 +698,7 @@ class PlayerController(context: Context) {
         } ?: return
         skipped.add(hit.startMs)
         player.seekTo(hit.endMs)
-        notice = SponsorBlock.label(hit.category) + " übersprungen"
-        noticeUntil = SystemClock.uptimeMillis() + 3_000L
+        showNotice(SponsorBlock.label(hit.category) + " übersprungen")
     }
 
     // ---------- Verlauf & Ende ----------
@@ -465,6 +716,8 @@ class PlayerController(context: Context) {
     fun release() {
         if (released) return
         released = true
+        loadToken += 1
+        scope.cancel()
         player.removeListener(listener)
         player.release()
     }

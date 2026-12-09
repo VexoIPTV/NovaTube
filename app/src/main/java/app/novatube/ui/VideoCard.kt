@@ -1,0 +1,187 @@
+package app.novatube.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.novatube.data.ChannelItem
+import app.novatube.data.Fmt
+import app.novatube.data.VideoItem
+
+/** Videokarte im 16:9-Format mit Dauer-Abzeichen, optionalem Fortschrittsbalken und zwei Textzeilen darunter. */
+@Composable
+fun VideoCard(
+    video: VideoItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    progress: Float = 0f,
+    focusRequester: FocusRequester? = null,
+    onFocusChange: (Boolean) -> Unit = {},
+) {
+    Column(modifier) {
+        Focusable(
+            onClick = onClick,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
+            shape = RoundedCornerShape(12.dp),
+            onFocusChange = onFocusChange,
+        ) { _ ->
+            Thumb(video.thumbnail, Modifier.fillMaxSize())
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color(0xB3000000))),
+            )
+            if (video.isLive) {
+                LiveBadge(Modifier.align(Alignment.BottomStart).padding(8.dp))
+            } else if (video.durationSec > 0) {
+                DurationBadge(
+                    Fmt.duration(video.durationSec),
+                    Modifier.align(Alignment.BottomEnd).padding(8.dp),
+                )
+            }
+            if (progress > 0f) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .background(Color(0x66FFFFFF)),
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth(progress)
+                        .height(4.dp)
+                        .background(Pal.Accent),
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            video.title,
+            style = Type.cardTitle,
+            color = Pal.Text,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            Fmt.videoMeta(video),
+            style = Type.meta,
+            color = Pal.TextDim,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Kanal als runder Avatar mit Name und Abonnentenzahl. */
+@Composable
+fun ChannelCard(
+    channel: ChannelItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onFocusChange: (Boolean) -> Unit = {},
+) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Focusable(
+            onClick = onClick,
+            modifier = Modifier.size(104.dp),
+            shape = CircleShape,
+            onFocusChange = onFocusChange,
+        ) { _ ->
+            Thumb(channel.avatar, Modifier.fillMaxSize())
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            channel.name,
+            style = Type.cardTitle,
+            color = Pal.Text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val subs = Fmt.subscribers(channel.subscribers)
+        if (subs != null) {
+            Text(subs, style = Type.meta, color = Pal.TextDim, maxLines = 1)
+        }
+    }
+}
+
+/** Schmale Zeile mit kleinem Bild, für Seitenleisten im Player. */
+@Composable
+fun CompactVideoRow(
+    video: VideoItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
+) {
+    Focusable(
+        onClick = onClick,
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
+        shape = RoundedCornerShape(10.dp),
+        focusedScale = 1.03f,
+    ) { focused ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(if (focused) Color(0x26FFFFFF) else Color(0x0DFFFFFF))
+                .padding(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.width(112.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp))) {
+                Thumb(video.thumbnail, Modifier.fillMaxSize())
+                if (video.isLive) {
+                    LiveBadge(Modifier.align(Alignment.BottomStart).padding(4.dp))
+                } else if (video.durationSec > 0) {
+                    DurationBadge(
+                        Fmt.duration(video.durationSec),
+                        Modifier.align(Alignment.BottomEnd).padding(4.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    video.title,
+                    style = Type.cardTitle,
+                    color = Pal.Text,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    Fmt.videoMeta(video),
+                    style = Type.meta,
+                    color = Pal.TextDim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}

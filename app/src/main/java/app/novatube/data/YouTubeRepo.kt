@@ -1,0 +1,225 @@
+package app.novatube.data
+
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import org.schabi.newpipe.extractor.Image
+import org.schabi.newpipe.extractor.InfoItem
+import org.schabi.newpipe.extractor.Page
+import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.channel.ChannelInfo
+import org.schabi.newpipe.extractor.channel.ChannelInfoItem
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
+import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler
+import org.schabi.newpipe.extractor.search.SearchInfo
+import org.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import org.schabi.newpipe.extractor.stream.StreamType
+
+enum class SearchKind(val filter: String, val label: String) {
+    VIDEOS("videos", "Videos"),
+    CHANNELS("channels", "Kanäle"),
+}
+
+data class ChannelPage(
+    val channel: ChannelItem,
+    val banner: String?,
+    val tab: ListLinkHandler?,
+    val videos: List<VideoItem>,
+    val next: Page?,
+)
+
+/**
+ * Alle Abfragen an YouTube (über NewPipeExtractor). Die Aufrufe blockieren und laufen deshalb im IO-Thread.
+ */
+object YouTubeRepo {
+
+    private val service get() = ServiceList.YouTube
+
+    // ---------- Umwandlung ----------
+
+    fun videoIdOf(url: String): String {
+        val v = Uri.parse(url).getQueryParameter("v")
+        if (!v.isNullOrBlank()) return v
+        return url.substringAfterLast('/').substringBefore('?')
+    }
+
+    /** Wählt aus einer Bilderliste das kleinste Bild, das mindestens [minWidth] breit ist. */
+    private fun List<Image>.pick(minWidth: Int): String? {
+        if (isEmpty()) return null
+        val known = filter { it.width > 0 }
+        if (known.isEmpty()) {
+            return (maxByOrNull { it.height } ?: last()).url
+        }
+        val enough = known.filter { it.width >= minWidth }.minByOrNull { it.width }
+        return (enough ?: known.maxByOrNull { it.width })?.url
+    }
+
+    private fun StreamInfoItem.toVideo(): VideoItem = VideoItem(
+        url = url,
+        id = videoIdOf(url),
+        title = name ?: "",
+        channel = uploaderName ?: "",
+        channelUrl = uploaderUrl,
+        thumbnail = thumbnails.pick(480),
+        durationSec = duration,
+        views = viewCount,
+        uploaded = textualUploadDate,
+        isLive = streamType == StreamType.LIVE_STREAM,
+        isShort = isShortFormContent,
+    )
+
+    private fun ChannelInfoItem.toChannel(): ChannelItem = ChannelItem(
+        url = url,
+        name = name ?: "",
+        avatar = thumbnails.pick(160),
+        subscribers = subscriberCount,
+        description = description,
+    )
+
+    private fun toEntry(item: InfoItem): Entry? = when (item) {
+        is StreamInfoItem -> item.toVideo().takeIf { !it.isShort }
+        is ChannelInfoItem -> item.toChannel()
+        else -> null
+    }
+
+    private fun mapItems(items: List<InfoItem>): List<Entry> = items.mapNotNull { toEntry(it) }
+
+    private fun nextOf(has: Boolean, page: Page?): Page? = if (has) page else null
+
+    // ---------- Suche ----------
+
+    suspend fun search(query: String, kind: SearchKind): Paged<Entry> = withContext(Dispatchers.IO) {
+        val handler = service.searchQHFactory.fromQuery(query, listOf(kind.filter), "")
+        val info = SearchInfo.getInfo(service, handler)
+        Paged(mapItems(info.relatedItems), nextOf(info.hasNextPage(), info.nextPage))
+    }
+
+    suspend fun searchMore(query: String, kind: SearchKind, page: Page): Paged<Entry> =
+        withContext(Dispatchers.IO) {
+            val handler = service.searchQHFactory.fromQuery(query, listOf(kind.filter), "")
+            val result = SearchInfo.getMoreItems(service, handler, page)
+            Paged(mapItems(result.items), nextOf(result.hasNextPage(), result.nextPage))
+        }
+
+    suspend fun searchVideos(query: String): List<VideoItem> =
+        search(query, SearchKind.VIDEOS).items.filterIsInstance<VideoItem>()
+
+    suspend fun suggestions(query: String): List<String> = withContext(Dispatchers.IO) {
+        try {
+            service.suggestionExtractor.suggestionList(query).take(8)
+        } catch (e: Exception) {
+            emptyList<String>()
+        }
+    }
+
+    // ---------- Startseite (Kioske) ----------
+
+    suspend fun kiosk(kioskId: String): List<VideoItem> = withContext(Dispatchers.IO) {
+        val extractor = service.kioskList.getExtractorById(kioskId, null)
+        extractor.fetchPage()
+        extractor.initialPage.items
+            .filterIsInstance<StreamInfoItem>()
+            .map { it.toVideo() }
+    }
+
+    // ---------- Video ----------
+
+    suspend fun streamInfo(url: String): StreamInfo = withContext(Dispatchers.IO) {
+        StreamInfo.getInfo(service, url)
+    }
+
+    fun related(info: StreamInfo): List<VideoItem> =
+        info.relatedItems
+            .filterIsInstance<StreamInfoItem>()
+            .map { it.toVideo() }
+            .filter { !it.isShort }
+
+    // ---------- Kanal ----------
+
+    suspend fun channel(url: String): ChannelPage = withContext(Dispatchers.IO) {
+        val info = ChannelInfo.getInfo(service, url)
+        val tabs = info.tabs
+        val tab: ListLinkHandler? =
+            tabs.firstOrNull { it.contentFilters.contains("videos") } ?: tabs.firstOrNull()
+
+        var videos: List<VideoItem> = emptyList()
+        var next: Page? = null
+        if (tab != null) {
+            val tabInfo = ChannelTabInfo.getInfo(service, tab)
+            videos = tabInfo.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toVideo() }
+            next = nextOf(tabInfo.hasNextPage(), tabInfo.nextPage)
+        }
+
+        ChannelPage(
+            channel = ChannelItem(
+                url = info.url,
+                name = info.name ?: "",
+                avatar = info.avatars.pick(240),
+                subscribers = info.subscriberCount,
+                description = info.description,
+            ),
+            banner = info.banners.pick(1000),
+            tab = tab,
+            videos = videos,
+            next = next,
+        )
+    }
+
+    suspend fun channelMore(tab: ListLinkHandler, page: Page): Paged<VideoItem> =
+        withContext(Dispatchers.IO) {
+            val result = ChannelTabInfo.getMoreItems(service, tab, page)
+            Paged(
+                result.items.filterIsInstance<StreamInfoItem>().map { it.toVideo() },
+                nextOf(result.hasNextPage(), result.nextPage),
+            )
+        }
+
+    /** Neueste Videos aller Abos, reihum gemischt (jeder Kanal liefert seine neuesten zuerst). */
+    suspend fun subscriptionFeed(channels: List<ChannelItem>): List<VideoItem> = coroutineScope {
+        val lists: List<List<VideoItem>> = channels.take(12).map { ch ->
+            async {
+                try {
+                    channel(ch.url).videos.take(8)
+                } catch (e: Exception) {
+                    emptyList<VideoItem>()
+                }
+            }
+        }.awaitAll()
+
+        val out = ArrayList<VideoItem>()
+        var index = 0
+        while (true) {
+            var added = false
+            for (list in lists) {
+                if (index < list.size) {
+                    out.add(list[index])
+                    added = true
+                }
+            }
+            if (!added) break
+            index++
+        }
+        out.distinctBy { it.id }
+    }
+
+    // ---------- Fehlertexte ----------
+
+    fun friendlyError(e: Throwable): String {
+        val name = e.javaClass.simpleName
+        return when {
+            name.contains("AgeRestricted") -> "Dieses Video ist altersbeschränkt und lässt sich ohne Anmeldung nicht abspielen."
+            name.contains("Geographic") -> "Dieses Video ist in deiner Region nicht verfügbar."
+            name.contains("Private") -> "Dieses Video ist privat."
+            name.contains("Paid") -> "Dieses Video ist kostenpflichtig."
+            name.contains("ReCaptcha") -> "YouTube verlangt eine Bestätigung. Bitte später noch einmal versuchen."
+            name.contains("UnknownHost") || name.contains("ConnectException") || name.contains("SocketTimeout") ->
+                "Keine Internetverbindung."
+            e is java.io.IOException -> "Netzwerkfehler. Bitte die Verbindung prüfen."
+            else -> e.message?.take(160) ?: "Unbekannter Fehler"
+        }
+    }
+}

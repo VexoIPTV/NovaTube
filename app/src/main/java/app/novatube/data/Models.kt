@@ -1,0 +1,44 @@
+package app.novatube.data
+
+import org.schabi.newpipe.extractor.Page
+
+/** Gemeinsame Basis für Suchtreffer (Videos und Kanäle). */
+sealed interface Entry
+
+data class VideoItem(
+    val url: String,
+    val id: String,
+    val title: String,
+    val channel: String,
+    val channelUrl: String?,
+    val thumbnail: String?,
+    val durationSec: Long,
+    val views: Long,
+    val uploaded: String?,
+    val isLive: Boolean,
+    val isShort: Boolean,
+) : Entry
+
+data class ChannelItem(
+    val url: String,
+    val name: String,
+    val avatar: String?,
+    val subscribers: Long,
+    val description: String?,
+) : Entry
+
+/** Eine Seite von Ergebnissen plus Verweis auf die nächste Seite (falls vorhanden). */
+data class Paged<T>(val items: List<T>, val next: Page?)
+
+data class HistoryEntry(
+    val video: VideoItem,
+    val positionMs: Long,
+    val durationMs: Long,
+    val timestamp: Long,
+) {
+    val progress: Float
+        get() = if (durationMs > 0) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+
+    val canResume: Boolean
+        get() = positionMs > 15_000 && (durationMs <= 0 || positionMs < durationMs - 30_000)
+}

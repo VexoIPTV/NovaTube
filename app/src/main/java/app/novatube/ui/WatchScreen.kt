@@ -1,0 +1,993 @@
+package app.novatube.ui
+
+import android.view.KeyEvent as AKeyEvent
+import android.view.ViewGroup
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
+import androidx.media3.ui.PlayerView
+import app.novatube.data.Fmt
+import app.novatube.data.SponsorBlock
+import app.novatube.data.Store
+import app.novatube.data.VideoItem
+import app.novatube.data.YouTubeRepo
+import app.novatube.player.PlayerController
+import kotlinx.coroutines.delay
+
+private enum class Panel { Quality, Speed, Subtitles, Related }
+
+private val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+
+private fun speedText(v: Float): String =
+    if (v == v.toInt().toFloat()) "${v.toInt()}×" else v.toString().replace('.', ',') + "×"
+
+/** Versucht mehrmals, den Fokus zu setzen (die Ziel-Ansicht ist evtl. noch nicht im Baum). */
+private suspend fun FocusRequester.requestWhenReady() {
+    var tries = 0
+    while (tries < 20) {
+        try {
+            requestFocus()
+            return
+        } catch (e: Exception) {
+            tries += 1
+            delay(60)
+        }
+    }
+}
+
+@Composable
+fun WatchScreen(
+    video: VideoItem,
+    onBack: () -> Unit,
+    onOpenVideo: (VideoItem) -> Unit,
+    onOpenChannel: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val controller = remember { PlayerController(context) }
+    var retryKey by remember { mutableIntStateOf(0) }
+
+    var controlsVisible by remember { mutableStateOf(true) }
+    var interaction by remember { mutableIntStateOf(0) }
+    var focusTick by remember { mutableIntStateOf(0) }
+    var wantSeekbarFocus by remember { mutableStateOf(false) }
+    var seekFocused by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf<Panel?>(null) }
+    var lastPanel by remember { mutableStateOf(Panel.Quality) }
+    var scrub by remember { mutableStateOf<Long?>(null) }
+    var cancelNext by remember { mutableStateOf(false) }
+    var countdown by remember { mutableIntStateOf(6) }
+
+    val rootFocus = remember { FocusRequester() }
+    val playFocus = remember { FocusRequester() }
+    val seekFocus = remember { FocusRequester() }
+    val retryFocus = remember { FocusRequester() }
+    val nextFocus = remember { FocusRequester() }
+
+    val plan = controller.plan
+    val loading = controller.loading
+    val error = controller.error
+    val ended = controller.ended
+    val isPlaying = controller.isPlaying
+    val related = remember(plan) {
+        if (plan != null) YouTubeRepo.related(plan.info) else emptyList()
+    }
+    val next = related.firstOrNull()
+    val showNext = ended && error == null && Store.autoplay && next != null && !cancelNext && plan?.isLive != true
+
+    // ---------- Lebenszyklus ----------
+
+    DisposableEffect(Unit) {
+        val owner = context as? LifecycleOwner
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                controller.saveProgress()
+                controller.pause()
+            }
+        }
+        owner?.lifecycle?.addObserver(observer)
+        onDispose {
+            owner?.lifecycle?.removeObserver(observer)
+            controller.saveProgress()
+            controller.release()
+        }
+    }
+
+    LaunchedEffect(retryKey) { controller.load(video) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            controller.tick()
+            delay(250)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5_000)
+            controller.saveProgress()
+        }
+    }
+
+    // ---------- Hilfsfunktionen ----------
+
+    fun showControls(toSeekbar: Boolean = false) {
+        if (!controlsVisible) {
+            wantSeekbarFocus = toSeekbar
+            seekFocused = false
+        }
+        controlsVisible = true
+        interaction += 1
+    }
+
+    fun scrubBy(delta: Long) {
+        if (controller.isLive) return
+        val duration = controller.durationMs
+        val base = scrub ?: controller.positionMs
+        val upper = if (duration > 0L) duration else Long.MAX_VALUE
+        scrub = (base + delta).coerceIn(0L, upper)
+        interaction += 1
+    }
+
+    fun closePanel() {
+        panel = null
+        focusTick += 1
+    }
+
+    // Gesprungene Position erst kurz nach dem letzten Tastendruck wirklich anspringen.
+    LaunchedEffect(scrub) {
+        val target = scrub
+        if (target != null) {
+            delay(450)
+            controller.seekTo(target)
+            scrub = null
+        }
+    }
+
+    // Steuerung nach ein paar Sekunden ausblenden, solange das Video läuft.
+    LaunchedEffect(controlsVisible, interaction, panel, isPlaying, ended, error) {
+        if (controlsVisible && panel == null && isPlaying && !ended && error == null) {
+            delay(4_500)
+            controlsVisible = false
+        }
+    }
+
+    // Fokus setzen: auf die Steuerung, wenn sie sichtbar ist, sonst auf die Wurzel.
+    LaunchedEffect(controlsVisible, focusTick, loading, error != null) {
+        if (!controlsVisible) seekFocused = false
+        if (error != null || panel != null || showNext) return@LaunchedEffect
+        if (controlsVisible && !loading) {
+            val target = if (wantSeekbarFocus) seekFocus else playFocus
+            wantSeekbarFocus = false
+            target.requestWhenReady()
+        } else {
+            rootFocus.requestWhenReady()
+        }
+    }
+
+    LaunchedEffect(error) {
+        if (error != null) retryFocus.requestWhenReady()
+    }
+
+    LaunchedEffect(showNext) {
+        if (showNext && next != null) {
+            nextFocus.requestWhenReady()
+        }
+    }
+
+    LaunchedEffect(showNext) {
+        if (showNext && next != null) {
+            for (i in 6 downTo 1) {
+                countdown = i
+                delay(1_000)
+            }
+            onOpenVideo(next)
+        }
+    }
+
+    LaunchedEffect(ended) {
+        if (ended) {
+            controlsVisible = true
+            focusTick += 1
+        }
+    }
+
+    BackHandler {
+        when {
+            panel != null -> closePanel()
+            showNext -> {
+                cancelNext = true
+                controlsVisible = true
+                focusTick += 1
+            }
+            controlsVisible && error == null && !ended && !loading -> controlsVisible = false
+            else -> onBack()
+        }
+    }
+
+    // ---------- Fernbedienung ----------
+
+    fun onKey(event: KeyEvent): Boolean {
+        if (error != null) return false
+        val native = event.nativeKeyEvent
+        val code = native.keyCode
+        val down = event.type == KeyEventType.KeyDown
+        val repeat = native.repeatCount
+        val bigStep = (10_000L * (1 + repeat / 6)).coerceAtMost(120_000L)
+
+        when (code) {
+            AKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                if (down) {
+                    controller.togglePlay()
+                    showControls()
+                }
+                return true
+            }
+            AKeyEvent.KEYCODE_MEDIA_PLAY -> {
+                if (down) {
+                    controller.play()
+                    showControls()
+                }
+                return true
+            }
+            AKeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                if (down) {
+                    controller.pause()
+                    showControls()
+                }
+                return true
+            }
+            AKeyEvent.KEYCODE_MEDIA_FAST_FORWARD, AKeyEvent.KEYCODE_MEDIA_STEP_FORWARD -> {
+                if (down) {
+                    showControls(toSeekbar = true)
+                    scrubBy(bigStep)
+                }
+                return true
+            }
+            AKeyEvent.KEYCODE_MEDIA_REWIND, AKeyEvent.KEYCODE_MEDIA_STEP_BACKWARD -> {
+                if (down) {
+                    showControls(toSeekbar = true)
+                    scrubBy(-bigStep)
+                }
+                return true
+            }
+            AKeyEvent.KEYCODE_MEDIA_NEXT -> {
+                if (down && next != null) onOpenVideo(next)
+                return true
+            }
+        }
+
+        if (panel != null || showNext) return false
+
+        val horizontal = code == AKeyEvent.KEYCODE_DPAD_LEFT || code == AKeyEvent.KEYCODE_DPAD_RIGHT
+        if (horizontal && (!controlsVisible || seekFocused || scrub != null)) {
+            if (down) {
+                if (controller.isLive) {
+                    showControls()
+                } else {
+                    val direction = if (code == AKeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
+                    showControls(toSeekbar = true)
+                    scrubBy(direction * bigStep)
+                }
+            }
+            return true
+        }
+
+        if (controlsVisible) {
+            if (down) interaction += 1
+            return false
+        }
+
+        when (code) {
+            AKeyEvent.KEYCODE_DPAD_UP, AKeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (down) showControls()
+                return true
+            }
+            AKeyEvent.KEYCODE_DPAD_CENTER, AKeyEvent.KEYCODE_ENTER, AKeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (down && repeat == 0) {
+                    controller.togglePlay()
+                    showControls()
+                }
+                return true
+            }
+        }
+        return false
+    }
+
+    // ---------- Oberfläche ----------
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .focusRequester(rootFocus)
+            .onPreviewKeyEvent { onKey(it) }
+            .focusable(),
+    ) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    useController = false
+                    player = controller.player
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                    descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                    subtitleView?.setStyle(
+                        CaptionStyleCompat(
+                            Color.White.toArgb(),
+                            Color(0x99000000).toArgb(),
+                            Color.Transparent.toArgb(),
+                            CaptionStyleCompat.EDGE_TYPE_NONE,
+                            Color.White.toArgb(),
+                            null,
+                        ),
+                    )
+                    subtitleView?.setFractionalTextSize(0.06f)
+                }
+            },
+            update = { it.keepScreenOn = true },
+        )
+
+        // Beim Laden: Vorschaubild, Titel und Spinner.
+        if (loading) {
+            Thumb(
+                video.thumbnail,
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = 0.30f },
+            )
+            Column(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 48.dp, bottom = 40.dp, end = 48.dp),
+            ) {
+                Text(video.title, style = Type.hero, color = Pal.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(4.dp))
+                Text(video.channel, style = Type.body, color = Pal.TextDim)
+            }
+        }
+
+        if (controller.isBuffering && error == null) {
+            Box(Modifier.align(Alignment.Center)) { Spinner() }
+        }
+
+        AnimatedVisibility(
+            visible = controlsVisible && error == null && !showNext && !loading,
+            enter = fadeIn(tween(160)),
+            exit = fadeOut(tween(220)),
+        ) {
+            ControlsOverlay(
+                video = video,
+                controller = controller,
+                hasRelated = related.isNotEmpty(),
+                scrub = scrub,
+                playFocus = playFocus,
+                seekFocus = seekFocus,
+                onSeekFocusChange = { seekFocused = it },
+                onOpenPanel = { kind ->
+                    lastPanel = kind
+                    panel = kind
+                },
+                onOpenChannel = onOpenChannel,
+            )
+        }
+
+        // SponsorBlock-Hinweis
+        val notice = controller.notice
+        if (notice != null) {
+            Text(
+                notice,
+                style = Type.button,
+                color = Pal.Text,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 28.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0xCC12141F))
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = panel != null,
+            modifier = Modifier.align(Alignment.CenterEnd),
+            enter = slideInHorizontally(tween(200)) { it } + fadeIn(tween(200)),
+            exit = slideOutHorizontally(tween(160)) { it } + fadeOut(tween(160)),
+        ) {
+            SidePanel(
+                kind = lastPanel,
+                controller = controller,
+                related = related,
+                onClose = { closePanel() },
+                onOpenVideo = onOpenVideo,
+            )
+        }
+
+        if (showNext && next != null) {
+            NextUpCard(
+                next = next,
+                countdown = countdown,
+                focus = nextFocus,
+                onPlay = { onOpenVideo(next) },
+                onCancel = {
+                    cancelNext = true
+                    controlsVisible = true
+                    focusTick += 1
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 48.dp, bottom = 40.dp),
+            )
+        }
+
+        if (error != null) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color(0xEE07080D)),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text("Wiedergabe nicht möglich", style = Type.screenTitle, color = Pal.Text)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    error,
+                    style = Type.body,
+                    color = Pal.TextDim,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 80.dp),
+                )
+                Spacer(Modifier.height(22.dp))
+                Row {
+                    NovaButton(
+                        text = "Erneut versuchen",
+                        onClick = {
+                            if (controller.plan == null) retryKey += 1 else controller.restartPlayback()
+                        },
+                        modifier = Modifier.focusRequester(retryFocus),
+                        primary = true,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    NovaButton(text = "Zurück", onClick = onBack)
+                }
+            }
+        }
+    }
+}
+
+// ---------- Steuerung ----------
+
+@Composable
+private fun ControlsOverlay(
+    video: VideoItem,
+    controller: PlayerController,
+    hasRelated: Boolean,
+    scrub: Long?,
+    playFocus: FocusRequester,
+    seekFocus: FocusRequester,
+    onSeekFocusChange: (Boolean) -> Unit,
+    onOpenPanel: (Panel) -> Unit,
+    onOpenChannel: (String) -> Unit,
+) {
+    val plan = controller.plan
+    val position = scrub ?: controller.positionMs
+    val duration = controller.durationMs
+    val channelUrl = plan?.info?.uploaderUrl ?: video.channelUrl
+
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(190.dp)
+                .align(Alignment.TopCenter)
+                .background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent))),
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(300.dp)
+                .align(Alignment.BottomCenter)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xEB000000)))),
+        )
+
+        // Titelzeile
+        Row(
+            Modifier
+                .align(Alignment.TopStart)
+                .fillMaxWidth()
+                .padding(start = 48.dp, end = 48.dp, top = 30.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(Modifier.weight(1f)) {
+                if (controller.isLive) {
+                    LiveBadge()
+                    Spacer(Modifier.height(6.dp))
+                }
+                Text(
+                    video.title,
+                    style = Type.hero,
+                    color = Pal.Text,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(video.channel, style = Type.body, color = Pal.TextDim, maxLines = 1)
+            }
+            Spacer(Modifier.width(24.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                if (controller.qualityNote.isNotEmpty()) Chip(controller.qualityNote)
+                if (controller.speed != 1f) {
+                    Spacer(Modifier.height(6.dp))
+                    Chip(speedText(controller.speed))
+                }
+                val subtitle = controller.subtitleLabel
+                if (subtitle != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Chip("UT · $subtitle")
+                }
+            }
+        }
+
+        // Fußzeile
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(start = 48.dp, end = 48.dp, bottom = 30.dp),
+        ) {
+            Row(Modifier.fillMaxWidth()) {
+                Text(Fmt.clock(position), style = Type.meta, color = Pal.Text)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    if (controller.isLive) "LIVE" else Fmt.clock(duration),
+                    style = Type.meta,
+                    color = Pal.TextDim,
+                )
+            }
+            SeekBar(
+                positionMs = position,
+                durationMs = duration,
+                bufferedMs = controller.bufferedMs,
+                segments = controller.segments,
+                enabled = !controller.isLive,
+                modifier = Modifier.focusRequester(seekFocus),
+                onFocusChange = onSeekFocusChange,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (!controller.isLive) {
+                    RoundButton(onClick = { controller.seekBy(-10_000L) }) { fg ->
+                        Text("−10", style = Type.nav, color = fg)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                }
+                RoundButton(
+                    onClick = { controller.togglePlay() },
+                    modifier = Modifier.focusRequester(playFocus),
+                    size = 60.dp,
+                ) { fg ->
+                    if (!controller.ended && controller.wantsPlay) {
+                        PauseGlyph(fg, Modifier.size(32.dp))
+                    } else {
+                        PlayGlyph(fg, Modifier.size(32.dp))
+                    }
+                }
+                if (!controller.isLive) {
+                    Spacer(Modifier.width(12.dp))
+                    RoundButton(onClick = { controller.seekBy(10_000L) }) { fg ->
+                        Text("+10", style = Type.nav, color = fg)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                if (plan != null && plan.qualities.isNotEmpty()) {
+                    NovaButton("Qualität", { onOpenPanel(Panel.Quality) })
+                    Spacer(Modifier.width(8.dp))
+                }
+                NovaButton("Tempo ${speedText(controller.speed)}", { onOpenPanel(Panel.Speed) })
+                if (plan != null && plan.subtitles.isNotEmpty()) {
+                    Spacer(Modifier.width(8.dp))
+                    NovaButton("Untertitel", { onOpenPanel(Panel.Subtitles) })
+                }
+                if (hasRelated) {
+                    Spacer(Modifier.width(8.dp))
+                    NovaButton("Vorschläge", { onOpenPanel(Panel.Related) })
+                }
+                if (!channelUrl.isNullOrBlank()) {
+                    Spacer(Modifier.width(8.dp))
+                    NovaButton("Kanal", { onOpenChannel(channelUrl) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Chip(text: String) {
+    Text(
+        text,
+        style = Type.badge,
+        color = Pal.Text,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color(0x40FFFFFF))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+    )
+}
+
+@Composable
+private fun RoundButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 46.dp,
+    content: @Composable (Color) -> Unit,
+) {
+    Focusable(
+        onClick = onClick,
+        modifier = modifier.size(size),
+        shape = CircleShape,
+        focusedScale = 1.12f,
+        ring = false,
+    ) { focused ->
+        val bg by animateColorAsState(
+            if (focused) Color.White else Color(0x33FFFFFF),
+            tween(140),
+            label = "roundButtonBg",
+        )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(bg),
+            contentAlignment = Alignment.Center,
+        ) {
+            content(if (focused) Color(0xFF0B0B14) else Pal.Text)
+        }
+    }
+}
+
+@Composable
+private fun SeekBar(
+    positionMs: Long,
+    durationMs: Long,
+    bufferedMs: Long,
+    segments: List<SponsorBlock.Segment>,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onFocusChange: (Boolean) -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val barHeight by animateDpAsState(if (focused) 10.dp else 6.dp, tween(120), label = "seekBarHeight")
+
+    Canvas(
+        modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .onFocusChanged {
+                focused = it.isFocused
+                onFocusChange(it.isFocused)
+            }
+            .focusable(enabled),
+    ) {
+        val h = barHeight.toPx()
+        val top = (size.height - h) / 2f
+        val radius = CornerRadius(h / 2f)
+        drawRoundRect(Color(0x40FFFFFF), Offset(0f, top), Size(size.width, h), radius)
+        if (durationMs > 0L) {
+            val buffered = (bufferedMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+            val played = (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+            drawRoundRect(Color(0x66FFFFFF), Offset(0f, top), Size(size.width * buffered, h), radius)
+            val playedWidth = size.width * played
+            if (playedWidth > 0f) {
+                drawRoundRect(
+                    Brush.horizontalGradient(listOf(Pal.Accent, Pal.Cyan), 0f, playedWidth.coerceAtLeast(1f)),
+                    Offset(0f, top),
+                    Size(playedWidth, h),
+                    radius,
+                )
+            }
+            for (segment in segments) {
+                val a = (segment.startMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                val b = (segment.endMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                val w = (size.width * (b - a)).coerceAtLeast(2.dp.toPx())
+                drawRect(Pal.Green.copy(alpha = 0.95f), Offset(size.width * a, top), Size(w, h))
+            }
+            if (focused) {
+                drawCircle(Color.White, 11.dp.toPx(), Offset(playedWidth, size.height / 2f))
+            }
+        }
+    }
+}
+
+// ---------- Seitenleiste (Qualität, Tempo, Untertitel, Vorschläge) ----------
+
+@Composable
+private fun SidePanel(
+    kind: Panel,
+    controller: PlayerController,
+    related: List<VideoItem>,
+    onClose: () -> Unit,
+    onOpenVideo: (VideoItem) -> Unit,
+) {
+    val plan = controller.plan
+    val listState = rememberLazyListState()
+    val initial = remember { FocusRequester() }
+
+    val title = when (kind) {
+        Panel.Quality -> "Qualität"
+        Panel.Speed -> "Wiedergabetempo"
+        Panel.Subtitles -> "Untertitel"
+        Panel.Related -> "Vorschläge"
+    }
+
+    val startIndex = when (kind) {
+        Panel.Quality -> plan?.qualities?.indexOf(controller.quality)?.coerceAtLeast(0) ?: 0
+        Panel.Speed -> speeds.indexOf(controller.speed).coerceAtLeast(0)
+        Panel.Subtitles -> {
+            val label = controller.subtitleLabel
+            if (label == null) 0 else (plan?.subtitles?.indexOfFirst { it.label == label } ?: -1) + 1
+        }
+        Panel.Related -> 0
+    }
+
+    LaunchedEffect(kind) {
+        if (startIndex > 0) listState.scrollToItem(startIndex)
+        initial.requestWhenReady()
+    }
+
+    Column(
+        Modifier
+            .fillMaxHeight()
+            .width(380.dp)
+            .background(Brush.horizontalGradient(listOf(Color(0xB307080D), Color(0xF507080D))))
+            .padding(start = 28.dp, end = 28.dp, top = 40.dp),
+    ) {
+        Text(title, style = Type.screenTitle, color = Pal.Text)
+        Spacer(Modifier.height(16.dp))
+        LazyColumn(
+            state = listState,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(bottom = 40.dp),
+        ) {
+            when (kind) {
+                Panel.Quality -> {
+                    val qualities = plan?.qualities ?: emptyList()
+                    itemsIndexed(qualities) { index, option ->
+                        PanelItem(
+                            text = option.label,
+                            selected = option == controller.quality,
+                            onClick = {
+                                controller.selectQuality(option)
+                                onClose()
+                            },
+                            focusRequester = if (index == startIndex) initial else null,
+                        )
+                    }
+                    item {
+                        Text(
+                            "Läuft gerade: " + controller.qualityNote,
+                            style = Type.meta,
+                            color = Pal.TextDim,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                }
+                Panel.Speed -> {
+                    itemsIndexed(speeds) { index, value ->
+                        PanelItem(
+                            text = speedText(value),
+                            selected = value == controller.speed,
+                            onClick = {
+                                controller.setSpeed(value)
+                                onClose()
+                            },
+                            focusRequester = if (index == startIndex) initial else null,
+                        )
+                    }
+                }
+                Panel.Subtitles -> {
+                    item {
+                        PanelItem(
+                            text = "Aus",
+                            selected = controller.subtitleLabel == null,
+                            onClick = {
+                                controller.selectSubtitle(null)
+                                onClose()
+                            },
+                            focusRequester = if (startIndex == 0) initial else null,
+                        )
+                    }
+                    val options = plan?.subtitles ?: emptyList()
+                    itemsIndexed(options) { index, option ->
+                        PanelItem(
+                            text = option.label,
+                            selected = option.label == controller.subtitleLabel,
+                            onClick = {
+                                controller.selectSubtitle(option)
+                                onClose()
+                            },
+                            focusRequester = if (index + 1 == startIndex) initial else null,
+                        )
+                    }
+                }
+                Panel.Related -> {
+                    itemsIndexed(related) { index, item ->
+                        CompactVideoRow(
+                            video = item,
+                            onClick = { onOpenVideo(item) },
+                            focusRequester = if (index == 0) initial else null,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PanelItem(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    focusRequester: FocusRequester?,
+) {
+    Focusable(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
+        shape = RoundedCornerShape(12.dp),
+        focusedScale = 1.03f,
+    ) { focused ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(if (focused) Color(0x40FFFFFF) else Color(0x14FFFFFF))
+                .padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text,
+                style = Type.button,
+                color = Pal.Text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (selected) CheckGlyph(Pal.Cyan)
+        }
+    }
+}
+
+@Composable
+private fun CheckGlyph(color: Color, modifier: Modifier = Modifier.size(18.dp)) {
+    Canvas(modifier) {
+        val stroke = 2.5.dp.toPx()
+        drawLine(
+            color,
+            Offset(size.width * 0.15f, size.height * 0.55f),
+            Offset(size.width * 0.40f, size.height * 0.80f),
+            stroke,
+            StrokeCap.Round,
+        )
+        drawLine(
+            color,
+            Offset(size.width * 0.40f, size.height * 0.80f),
+            Offset(size.width * 0.85f, size.height * 0.22f),
+            stroke,
+            StrokeCap.Round,
+        )
+    }
+}
+
+// ---------- Nächstes Video ----------
+
+@Composable
+private fun NextUpCard(
+    next: VideoItem,
+    countdown: Int,
+    focus: FocusRequester,
+    onPlay: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .width(340.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0xF2121420))
+            .padding(16.dp),
+    ) {
+        Text("Als Nächstes in $countdown s", style = Type.cardTitle, color = Pal.AccentSoft)
+        Spacer(Modifier.height(10.dp))
+        Thumb(
+            next.thumbnail,
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(10.dp)),
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            next.title,
+            style = Type.cardTitle,
+            color = Pal.Text,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(next.channel, style = Type.meta, color = Pal.TextDim, maxLines = 1)
+        Spacer(Modifier.height(12.dp))
+        Row {
+            NovaButton("Abspielen", onPlay, Modifier.focusRequester(focus), primary = true)
+            Spacer(Modifier.width(8.dp))
+            NovaButton("Abbrechen", onCancel)
+        }
+    }
+}

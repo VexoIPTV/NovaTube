@@ -1,0 +1,333 @@
+package app.novatube.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.novatube.data.ChannelItem
+import app.novatube.data.Store
+import app.novatube.data.VideoItem
+import app.novatube.data.YouTubeRepo
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+// ======================= Abos =======================
+
+class SubsViewModel : ViewModel() {
+    val feed = mutableStateListOf<VideoItem>()
+    var loading by mutableStateOf(false)
+    private var loadedFor: List<String> = emptyList()
+
+    fun refresh(force: Boolean = false) {
+        val channels = Store.subs.toList()
+        val urls = channels.map { it.url }
+        if (!force && urls == loadedFor) return
+        loadedFor = urls
+        if (channels.isEmpty()) {
+            feed.clear()
+            loading = false
+            return
+        }
+        loading = true
+        viewModelScope.launch {
+            try {
+                val list = YouTubeRepo.subscriptionFeed(channels)
+                feed.clear()
+                feed.addAll(list)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Feed bleibt leer, die Kanäle sind trotzdem erreichbar
+            }
+            loading = false
+        }
+    }
+}
+
+@Composable
+fun SubsScreen(
+    vm: SubsViewModel,
+    onOpenVideo: (VideoItem) -> Unit,
+    onOpenChannel: (ChannelItem) -> Unit,
+) {
+    val subs = Store.subs
+    val firstFocus = remember { FocusRequester() }
+
+    LaunchedEffect(subs.size) {
+        vm.refresh()
+    }
+    LaunchedEffect(subs.isEmpty()) {
+        if (!subs.isEmpty()) {
+            delay(250)
+            try {
+                firstFocus.requestFocus()
+            } catch (e: Exception) {
+                // noch nicht im Baum
+            }
+        }
+    }
+
+    if (subs.isEmpty()) {
+        EmptyHint(
+            title = "Noch keine Abos",
+            text = "Öffne einen Kanal und wähle „Abonnieren“. Seine neuesten Videos erscheinen dann hier.",
+        )
+    } else {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 214.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 92.dp, end = 40.dp, top = 28.dp, bottom = 40.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column {
+                    Text("Deine Kanäle", style = Type.screenTitle, color = Pal.Text)
+                    Spacer(Modifier.height(10.dp))
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        contentPadding = PaddingValues(vertical = 12.dp),
+                    ) {
+                        items(subs.toList(), key = { it.url }) { channel ->
+                            ChannelCard(
+                                channel = channel,
+                                onClick = { onOpenChannel(channel) },
+                                modifier = Modifier
+                                    .padding(horizontal = 4.dp)
+                                    .then(
+                                        if (channel.url == subs.first().url) {
+                                            Modifier.focusRequester(firstFocus)
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text("Neueste Videos", style = Type.rowTitle, color = Pal.Text)
+                }
+            }
+            if (vm.loading && vm.feed.isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Row(
+                        Modifier.fillMaxWidth().height(80.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Spinner()
+                    }
+                }
+            }
+            itemsIndexed(vm.feed) { _, video ->
+                VideoCard(
+                    video = video,
+                    onClick = { onOpenVideo(video) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+// ======================= Verlauf =======================
+
+@Composable
+fun HistoryScreen(onOpenVideo: (VideoItem) -> Unit) {
+    val history = Store.history
+    if (history.isEmpty()) {
+        EmptyHint(
+            title = "Noch nichts angesehen",
+            text = "Hier erscheinen die Videos, die du dir angesehen hast.",
+        )
+    } else {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 214.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 92.dp, end = 40.dp, top = 28.dp, bottom = 40.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Verlauf",
+                        style = Type.screenTitle,
+                        color = Pal.Text,
+                        modifier = Modifier.weight(1f),
+                    )
+                    NovaButton(text = "Verlauf löschen", onClick = { Store.clearHistory() })
+                }
+            }
+            itemsIndexed(history.toList()) { _, entry ->
+                VideoCard(
+                    video = entry.video,
+                    onClick = { onOpenVideo(entry.video) },
+                    modifier = Modifier.fillMaxWidth(),
+                    progress = entry.progress,
+                )
+            }
+        }
+    }
+}
+
+// ======================= Einstellungen =======================
+
+private val heightOptions = listOf(480, 720, 1080, 1440, 2160)
+
+private fun heightLabel(h: Int): String = if (h >= 2160) "4K (2160p)" else "${h}p"
+
+@Composable
+fun SettingsScreen() {
+    val firstFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(250)
+        try {
+            firstFocus.requestFocus()
+        } catch (e: Exception) {
+            // noch nicht im Baum
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 92.dp, end = 120.dp, top = 28.dp, bottom = 40.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            Text(
+                "Einstellungen",
+                style = Type.screenTitle,
+                color = Pal.Text,
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
+        }
+        item {
+            SettingRow(
+                title = "Standardqualität",
+                subtitle = "Höchste Auflösung, mit der Videos starten. Im Player lässt sie sich jederzeit ändern.",
+                value = heightLabel(Store.maxHeight),
+                onClick = {
+                    val index = heightOptions.indexOf(Store.maxHeight)
+                    Store.setMaxHeight(heightOptions[(index + 1) % heightOptions.size])
+                },
+                modifier = Modifier.focusRequester(firstFocus),
+            )
+        }
+        item {
+            SettingRow(
+                title = "SponsorBlock",
+                subtitle = "Überspringt automatisch Sponsorenblöcke, Eigenwerbung, Intros und Abspänne.",
+                value = if (Store.sponsorBlock) "An" else "Aus",
+                onClick = { Store.setSponsorBlock(!Store.sponsorBlock) },
+            )
+        }
+        item {
+            SettingRow(
+                title = "Autoplay",
+                subtitle = "Nach dem Ende automatisch das nächste Video abspielen.",
+                value = if (Store.autoplay) "An" else "Aus",
+                onClick = { Store.setAutoplay(!Store.autoplay) },
+            )
+        }
+        item {
+            SettingRow(
+                title = "Untertitel automatisch",
+                subtitle = "Untertitel einschalten, wenn welche vorhanden sind.",
+                value = if (Store.autoSubtitles) "An" else "Aus",
+                onClick = { Store.setAutoSubtitles(!Store.autoSubtitles) },
+            )
+        }
+        item {
+            SettingRow(
+                title = "Verlauf löschen",
+                subtitle = "Entfernt alle angesehenen Videos und Fortsetzungs-Positionen.",
+                value = "${Store.history.size} Einträge",
+                onClick = { Store.clearHistory() },
+            )
+        }
+        item {
+            SettingRow(
+                title = "Letzte Suchen löschen",
+                subtitle = "Leert die Liste der zuletzt gesuchten Begriffe.",
+                value = "${Store.recentSearches.size} Einträge",
+                onClick = { Store.clearSearches() },
+            )
+        }
+        item {
+            Text(
+                modifier = Modifier.padding(top = 10.dp),
+                text = "NovaTube 1.0.0 · Die Inhalte stammen von YouTube und gehören den jeweiligen Rechteinhabern. " +
+                    "NovaTube ist kein Produkt von YouTube oder Google. " +
+                    "Das Überspringen von Abschnitten nutzt die Community-Datenbank von SponsorBlock.",
+                style = Type.meta,
+                color = Pal.TextDim,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingRow(
+    title: String,
+    subtitle: String,
+    value: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Focusable(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        focusedScale = 1.02f,
+    ) { focused ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(if (focused) Color(0x2EFFFFFF) else Color(0x12FFFFFF))
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = Type.button, color = Pal.Text)
+                Spacer(Modifier.height(2.dp))
+                Text(subtitle, style = Type.meta, color = Pal.TextDim)
+            }
+            Text(value, style = Type.button, color = Pal.AccentSoft)
+        }
+    }
+}

@@ -348,9 +348,10 @@ class PlayerController(context: Context) {
 
     /** Wie NewPipe: aus einem normalen Stream wird ein kleines DASH-Manifest, damit in kleinen Stücken geladen wird. */
     private fun dash(stream: Stream, durationSec: Long, mode: YoutubeDataSource.Mode): MediaSource {
+        val itag = stream.itagItem ?: throw IllegalStateException("Stream ohne Formatangaben")
         val xml = YoutubeProgressiveDashManifestCreator.fromProgressiveStreamingUrl(
             stream.content,
-            stream.itagItem,
+            itag,
             durationSec,
         )
         val manifest = DashManifestParser().parse(

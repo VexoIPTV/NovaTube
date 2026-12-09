@@ -36,6 +36,7 @@ import app.novatube.data.ChannelItem
 import app.novatube.data.Fmt
 import app.novatube.data.VideoItem
 import app.novatube.data.YouTubeRepo
+import app.novatube.data.rememberShown
 import kotlinx.coroutines.delay
 
 /** Videokarte im 16:9-Format mit Dauer-Abzeichen, optionalem Fortschrittsbalken und zwei Textzeilen darunter. */
@@ -49,6 +50,7 @@ fun VideoCard(
     onFocusChange: (Boolean) -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
+    val shown = rememberShown(video)
     LaunchedEffect(focused, video.url) {
         if (focused && !video.isLive) {
             delay(450)
@@ -68,7 +70,7 @@ fun VideoCard(
                 onFocusChange(it)
             },
         ) { _ ->
-            Thumb(video.thumbnail, Modifier.fillMaxSize())
+            Thumb(shown.thumbnail, Modifier.fillMaxSize())
             if (video.isLive) {
                 LiveBadge(Modifier.align(Alignment.BottomStart).padding(8.dp))
             } else if (video.durationSec > 0) {
@@ -96,7 +98,7 @@ fun VideoCard(
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            video.title,
+            shown.title,
             style = Type.cardTitle,
             color = Pal.Text,
             maxLines = 2,
@@ -153,6 +155,7 @@ fun CompactVideoRow(
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
 ) {
+    val shown = rememberShown(video)
     Focusable(
         onClick = onClick,
         modifier = modifier
@@ -169,7 +172,7 @@ fun CompactVideoRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.width(112.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp))) {
-                Thumb(video.thumbnail, Modifier.fillMaxSize())
+                Thumb(shown.thumbnail, Modifier.fillMaxSize())
                 if (video.isLive) {
                     LiveBadge(Modifier.align(Alignment.BottomStart).padding(4.dp))
                 } else if (video.durationSec > 0) {
@@ -182,7 +185,7 @@ fun CompactVideoRow(
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    video.title,
+                    shown.title,
                     style = Type.cardTitle,
                     color = Pal.Text,
                     maxLines = 2,

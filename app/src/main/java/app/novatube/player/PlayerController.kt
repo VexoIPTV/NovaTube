@@ -161,6 +161,9 @@ class PlayerController(context: Context) {
     // ---------- Intern ----------
 
     private var video: VideoItem? = null
+
+    /** Titel des laufenden Videos (für die Handy-Fernbedienung). */
+    val currentTitle: String get() = video?.title ?: ""
     private var attempts: List<Attempt> = emptyList()
     private var attemptIndex = 0
     private var startPositionMs = 0L

@@ -77,6 +77,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import app.novatube.data.Fmt
+import app.novatube.data.rememberShown
 import coil.Coil
 import coil.request.ImageRequest
 import android.graphics.drawable.BitmapDrawable
@@ -94,6 +95,7 @@ import app.novatube.data.Store
 import app.novatube.data.VideoItem
 import app.novatube.data.YouTubeRepo
 import app.novatube.player.Chapter
+import app.novatube.remote.RemoteBus
 import app.novatube.player.FrameRate
 import app.novatube.player.PlaybackService
 import app.novatube.player.PlayerController
@@ -221,6 +223,12 @@ fun WatchScreen(
             }
         }
         onDispose { context.stopService(intent) }
+    }
+
+    // Handy-Fernbedienung: der Webserver steuert den gerade aktiven Player.
+    DisposableEffect(controller) {
+        RemoteBus.player = controller
+        onDispose { if (RemoteBus.player === controller) RemoteBus.player = null }
     }
 
     // Automatische Bildrate: Fernseher auf die Bildrate des Videos stellen.
@@ -523,7 +531,7 @@ fun WatchScreen(
                     .align(Alignment.BottomStart)
                     .padding(start = 48.dp, bottom = 40.dp, end = 48.dp),
             ) {
-                Text(video.title, style = Type.hero, color = Pal.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(rememberShown(video).title, style = Type.hero, color = Pal.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(4.dp))
                 Text(video.channel, style = Type.body, color = Pal.TextDim)
                 Spacer(Modifier.height(10.dp))
@@ -711,7 +719,7 @@ private fun ControlsOverlay(
                     Spacer(Modifier.height(6.dp))
                 }
                 Text(
-                    video.title,
+                    rememberShown(video).title,
                     style = Type.hero,
                     color = Pal.Text,
                     maxLines = 2,

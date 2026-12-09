@@ -1,6 +1,13 @@
 package app.novatube.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import app.novatube.data.Updater
+import app.novatube.remote.RemoteServer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -219,6 +226,12 @@ private val codecLabels = listOf("H.264 zuerst (am kompatibelsten)", "VP9 zuerst
 @Composable
 fun SettingsScreen() {
     val firstFocus = remember { FocusRequester() }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var backupMessage by remember { mutableStateOf<String?>(null) }
+    val backupFile = remember {
+        File(context.getExternalFilesDir(null) ?: context.filesDir, "NovaTube-Backup.json")
+    }
     LaunchedEffect(Unit) {
         delay(250)
         try {
@@ -308,6 +321,14 @@ fun SettingsScreen() {
         }
         item {
             SettingRow(
+                title = "DeArrow",
+                subtitle = "Ersetzt reißerische Titel und Vorschaubilder durch sachliche (Community-Daten von dearrow.ajay.app).",
+                value = listOf("Aus", "Nur Titel", "Titel und Bilder")[Store.deArrow.coerceIn(0, 2)],
+                onClick = { Store.setDeArrow((Store.deArrow + 1) % 3) },
+            )
+        }
+        item {
+            SettingRow(
                 title = "Hintergrund-Wiedergabe",
                 subtitle = "Ton läuft weiter, wenn du mit der Home-Taste die App verlässt (z. B. für Musik).",
                 value = if (Store.backgroundPlay) "An" else "Aus",
@@ -350,6 +371,91 @@ fun SettingsScreen() {
             )
         }
         item {
+            val update = Updater.available
+            SettingRow(
+                title = "Update",
+                subtitle = Updater.status ?: if (update != null) {
+                    "Neu: " + update.versionName + (if (update.notes.isNotBlank()) " – " + update.notes else "") +
+                        ". Drücken zum Herunterladen und Installieren."
+                } else {
+                    "Sucht auf GitHub nach einer neueren Version."
+                },
+                value = if (update != null) "Installieren" else "Jetzt prüfen",
+                onClick = {
+                    scope.launch {
+                        if (Updater.available != null) Updater.install(context) else Updater.check(context, silent = false)
+                    }
+                },
+            )
+        }
+        item {
+            val address = RemoteServer.addresses().firstOrNull()
+            SettingRow(
+                title = "Handy-Fernbedienung",
+                subtitle = if (RemoteServer.running && address != null) {
+                    "Am Handy im selben WLAN öffnen: http://" + address + ":" + RemoteServer.port + "/?pin=" + Store.remotePin
+                } else if (RemoteServer.running) {
+                    "Läuft, aber der Fernseher hat keine WLAN-Adresse gefunden."
+                } else {
+                    "Links abspielen, suchen, steuern und Backup laden – vom Handy im WLAN. Geschützt mit einer PIN."
+                },
+                value = if (Store.remoteEnabled) "An" else "Aus",
+                onClick = {
+                    Store.setRemoteEnabled(!Store.remoteEnabled)
+                    RemoteServer.sync()
+                },
+            )
+        }
+        if (Store.remoteEnabled) {
+            item {
+                SettingRow(
+                    title = "Neue PIN für die Fernbedienung",
+                    subtitle = "Aktuelle PIN: " + Store.remotePin,
+                    value = "Neu würfeln",
+                    onClick = { Store.newRemotePin() },
+                )
+            }
+        }
+        item {
+            SettingRow(
+                title = "Backup speichern",
+                subtitle = backupMessage ?: "Einstellungen, Abos, Verlauf und Playlists in eine Datei sichern (oder per Handy-Fernbedienung laden).",
+                value = "Speichern",
+                onClick = {
+                    scope.launch {
+                        val text = Store.exportJson()
+                        backupMessage = try {
+                            withContext(Dispatchers.IO) { backupFile.writeText(text) }
+                            "Gespeichert in " + backupFile.absolutePath
+                        } catch (e: Exception) {
+                            "Speichern fehlgeschlagen"
+                        }
+                    }
+                },
+            )
+        }
+        item {
+            SettingRow(
+                title = "Backup einspielen",
+                subtitle = "Liest " + backupFile.name + " aus demselben Ordner und ersetzt die aktuellen Daten.",
+                value = if (backupFile.exists()) "Einspielen" else "Keine Datei",
+                onClick = {
+                    scope.launch {
+                        val text = try {
+                            withContext(Dispatchers.IO) { if (backupFile.exists()) backupFile.readText() else null }
+                        } catch (e: Exception) {
+                            null
+                        }
+                        backupMessage = when {
+                            text == null -> "Keine Backup-Datei gefunden"
+                            Store.importJson(text) -> "Backup eingespielt"
+                            else -> "Das ist kein gültiges NovaTube-Backup"
+                        }
+                    }
+                },
+            )
+        }
+        item {
             SettingRow(
                 title = "Letzte Suchen löschen",
                 subtitle = "Leert die Liste der zuletzt gesuchten Begriffe.",
@@ -360,7 +466,7 @@ fun SettingsScreen() {
         item {
             Text(
                 modifier = Modifier.padding(top = 10.dp),
-                text = "NovaTube 1.1.0 · Die Inhalte stammen von YouTube und gehören den jeweiligen Rechteinhabern. " +
+                text = "NovaTube " + Updater.installedName(context) + " · Die Inhalte stammen von YouTube und gehören den jeweiligen Rechteinhabern. " +
                     "NovaTube ist kein Produkt von YouTube oder Google. " +
                     "Das Überspringen von Abschnitten nutzt die Community-Datenbank von SponsorBlock, die Dislike-Zahlen stammen von Return YouTube Dislike.",
                 style = Type.meta,

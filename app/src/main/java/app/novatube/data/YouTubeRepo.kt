@@ -196,6 +196,24 @@ object YouTubeRepo {
         infoFor(url, false)
     }
 
+    /** Baut aus den Videoinfos einen Eintrag (z. B. für Videos, die per Handy-Link geöffnet werden). */
+    fun videoFromInfo(info: StreamInfo): VideoItem {
+        val url = info.url ?: ""
+        return VideoItem(
+            url = url,
+            id = videoIdOf(url),
+            title = info.name ?: "",
+            channel = info.uploaderName ?: "",
+            channelUrl = info.uploaderUrl,
+            thumbnail = info.thumbnails.pick(480),
+            durationSec = info.duration,
+            views = info.viewCount,
+            uploaded = null,
+            isLive = info.streamType == org.schabi.newpipe.extractor.stream.StreamType.LIVE_STREAM,
+            isShort = false,
+        )
+    }
+
     /** Verwirft gespeicherte Infos, z. B. wenn die Stream-Adressen nicht mehr gehen. */
     fun forget(url: String) {
         synchronized(infoCache) { infoCache.remove(videoIdOf(url)) }

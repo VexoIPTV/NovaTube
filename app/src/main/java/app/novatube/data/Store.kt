@@ -303,6 +303,9 @@ object Store {
 
     // ---------- Backup ----------
 
+    /** Diese Werte gehören zum Gerät und kommen nicht ins Backup (PIN, Fernbedienung). */
+    private val localOnlyKeys = setOf("remotePin", "remoteEnabled")
+
     /** Alle Daten (Einstellungen, Abos, Verlauf, Playlists, Suchen) als JSON-Text. */
     fun exportJson(): String {
         val o = JSONObject()
@@ -310,6 +313,7 @@ object Store {
         o.put("version", 1)
         val data = JSONObject()
         for ((key, value) in prefs.all) {
+            if (key in localOnlyKeys) continue
             when (value) {
                 is String -> data.put(key, value)
                 is Int -> data.put(key, value)
@@ -333,6 +337,7 @@ object Store {
             val keys = data.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
+                if (key in localOnlyKeys) continue
                 when (val value = data.get(key)) {
                     is String -> editor.putString(key, value)
                     is Int -> editor.putInt(key, value)

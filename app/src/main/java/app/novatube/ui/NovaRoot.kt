@@ -2,7 +2,20 @@ package app.novatube.ui
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import app.novatube.data.SearchKind
+import app.novatube.data.Updater
+import app.novatube.data.YouTubeRepo
+import app.novatube.remote.RemoteBus
+import app.novatube.remote.RemoteServer
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -31,6 +44,13 @@ fun NovaRoot() {
     val subsVm: SubsViewModel = viewModel()
 
     val current = stack.last()
+    val context = LocalContext.current
+
+    // Beim Start: Handy-Fernbedienung (falls an) starten und leise nach einem Update schauen.
+    LaunchedEffect(Unit) {
+        RemoteServer.sync()
+        Updater.check(context, silent = true)
+    }
 
     /**
      * Öffnet ein Video. Mit [queue] wird eine Abspielliste mitgegeben (Playlist); ohne sie bleibt eine
@@ -47,6 +67,40 @@ fun NovaRoot() {
             stack[stack.lastIndex] = Route.Watch(video, kept)
         } else {
             stack.add(Route.Watch(video, kept))
+        }
+    }
+
+    // Befehle vom Handy (Link abspielen, suchen).
+    LaunchedEffect(Unit) {
+        RemoteBus.commands.collect { command ->
+            when (command) {
+                is RemoteBus.Command.Search -> {
+                    stack.clear()
+                    stack.add(Route.Main(Tab.Search))
+                    searchVm.submit(command.query, SearchKind.VIDEOS)
+                }
+                is RemoteBus.Command.Open -> {
+                    val url = "https://www.youtube.com/watch?v=" + command.videoId
+                    val item = try {
+                        YouTubeRepo.videoFromInfo(YouTubeRepo.streamInfo(url))
+                    } catch (e: Exception) {
+                        VideoItem(
+                            url = url,
+                            id = command.videoId,
+                            title = "Video",
+                            channel = "",
+                            channelUrl = null,
+                            thumbnail = "https://i.ytimg.com/vi/" + command.videoId + "/hqdefault.jpg",
+                            durationSec = 0L,
+                            views = -1L,
+                            uploaded = null,
+                            isLive = false,
+                            isShort = false,
+                        )
+                    }
+                    openVideo(item)
+                }
+            }
         }
     }
 
@@ -157,5 +211,29 @@ fun NovaRoot() {
                 }
             }
         }
+
+        val update = Updater.available
+        if (update != null && Updater.announce && current is Route.Main) {
+            UpdateBanner(update.versionName, Modifier.align(Alignment.TopEnd))
+        }
     }
+}
+
+/** Kurzer Hinweis oben rechts, dass eine neue Version bereitsteht (verschwindet von selbst). */
+@Composable
+private fun UpdateBanner(versionName: String, modifier: Modifier = Modifier) {
+    LaunchedEffect(versionName) {
+        delay(9000)
+        Updater.announce = false
+    }
+    Text(
+        "Update " + versionName + " verfügbar – Einstellungen öffnen",
+        style = Type.meta,
+        color = Pal.Text,
+        modifier = modifier
+            .padding(24.dp)
+            .clip(RoundedCornerShape(50))
+            .background(Pal.Accent)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    )
 }

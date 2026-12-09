@@ -1,6 +1,12 @@
 package app.novatube.ui
 
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -162,6 +168,29 @@ fun SearchScreen(
     val restoreFocus = remember { FocusRequester() }
     var focusedOnce by remember { mutableStateOf(false) }
 
+    // Sprachsuche: nur anbieten, wenn das Gerät eine Spracherkennung hat (viele TV-Boxen haben eine).
+    val context = LocalContext.current
+    val voiceIntent = remember {
+        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "de-DE")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Wonach suchst du?")
+        }
+    }
+    val voiceAvailable = remember {
+        try {
+            context.packageManager.queryIntentActivities(voiceIntent, 0).isNotEmpty()
+        } catch (e: Exception) {
+            false
+        }
+    }
+    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val spoken = result.data
+            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            ?.firstOrNull()
+        if (result.resultCode == Activity.RESULT_OK && !spoken.isNullOrBlank()) vm.submit(spoken)
+    }
+
     LaunchedEffect(Unit) {
         if (vm.results.isEmpty()) {
             delay(150)
@@ -210,6 +239,18 @@ fun SearchScreen(
         )
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (voiceAvailable) {
+                NovaButton(
+                    text = "Sprechen",
+                    onClick = {
+                        try {
+                            voiceLauncher.launch(voiceIntent)
+                        } catch (e: Exception) {
+                            // Spracherkennung lässt sich nicht starten
+                        }
+                    },
+                )
+            }
             SearchKind.values().forEach { k ->
                 NovaButton(
                     text = k.label,

@@ -15,7 +15,11 @@ Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
 - **Verlauf:** zuletzt gesehen, mit Fortschrittsbalken; Videos setzen dort fort, wo du aufgehört hast
 - **Player:** bis 4K (VP9/AV1/H.264), Qualitätswahl, Tempo 0,5×–2×, Untertitel, Live per HLS,
   SponsorBlock (überspringt Sponsor, Eigenwerbung, Intro, Abspann), automatisch nächstes Video
-- **Einstellungen:** maximale Auflösung, SponsorBlock, Autoplay, automatische Untertitel
+- **Schneller Start:** Videoinfos werden beim Fokussieren einer Karte vorgeladen; vor dem Abspielen prüft ein
+  Schnelltest, welche Anfrage-Art YouTube annimmt; geladen wird in kleinen Stücken (DASH wie NewPipe)
+- **Kapitel** in der Suchleiste (Kanal hoch/runter springt zwischen ihnen), **Dislikes** (Return YouTube Dislike),
+  **Schlaf-Timer**, **Statistik und Ladeprotokoll** (Menü „Mehr“ im Player)
+- **Einstellungen:** maximale Auflösung, SponsorBlock, Autoplay, automatische Untertitel, Untertitelgröße, Dislike-Zahlen
 
 ## Fernbedienung im Player
 
@@ -55,9 +59,10 @@ app/src/main/java/app/novatube/
 
 - **YouTube ändert sich ständig.** Bricht die Wiedergabe oder Suche, hilft meist ein Update von
   `newpipe = "…"` in `gradle/libs.versions.toml` (aktuelle Version: github.com/TeamNewPipe/NewPipeExtractor/releases).
-- **Streams im Player:** `YoutubeDataSource` ahmt die Anfragen des Web-Clients nach. Klappt das nicht,
-  fällt der Player automatisch auf andere Wege zurück (anderer Anfragetyp, niedrigere Auflösung, Video mit Ton, HLS).
-  Die Fehlermeldung nennt dann den HTTP-Code.
+- **Streams im Player:** `YoutubeDataSource` ahmt die Anfragen von NewPipe nach (POST, `rn`, passende Header, OkHttp).
+  `StreamProbe` testet vorab die Anfrage-Arten; der Player fällt bei Fehlern sofort auf andere Wege zurück
+  (andere Anfrage-Art, niedrigere Auflösung, Video mit Ton, HLS). Bei einem Fehler zeigt der Bildschirm ein
+  Ladeprotokoll mit den HTTP-Codes. Ob die Wiedergabe auf einem echten Gerät klappt, lässt sich nur dort prüfen.
 - **Startseite:** YouTube hat die „Trends“-Seite entfernt. Die Zeilen nutzen Live/Musik/Gaming/Filme
   und weichen bei leeren Ergebnissen auf Suchen aus.
 - **Nutzungsbedingungen:** Inoffizielle Clients verstoßen gegen die YouTube-Nutzungsbedingungen.

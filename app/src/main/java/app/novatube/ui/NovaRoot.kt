@@ -10,6 +10,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.CompositionLocalProvider
+import app.novatube.data.Profiles
 import app.novatube.data.SearchKind
 import app.novatube.data.Updater
 import app.novatube.data.YouTubeRepo
@@ -34,14 +36,26 @@ sealed interface Route {
     data class Playlist(val ref: PlaylistRef) : Route
 }
 
+/** Oberste Ebene: zuerst die Profilauswahl (falls nötig), dann die eigentliche App. */
 @Composable
 fun NovaRoot() {
+    if (Profiles.picking) {
+        ProfilePicker(canCancel = Profiles.cancelable, onDone = {})
+    } else {
+        NovaMain()
+    }
+}
+
+@Composable
+private fun NovaMain() {
     val activity = LocalContext.current as? Activity
     val stack = remember { mutableStateListOf<Route>(Route.Main(Tab.Home)) }
 
-    val homeVm: HomeViewModel = viewModel()
-    val searchVm: SearchViewModel = viewModel()
-    val subsVm: SubsViewModel = viewModel()
+    // Je Profil eigene Daten: beim Wechsel entstehen neue Zustände statt der alten.
+    val pid = Profiles.activeId
+    val homeVm: HomeViewModel = viewModel(key = "home-$pid")
+    val searchVm: SearchViewModel = viewModel(key = "search-$pid")
+    val subsVm: SubsViewModel = viewModel(key = "subs-$pid")
 
     val current = stack.last()
     val context = LocalContext.current
@@ -127,6 +141,7 @@ fun NovaRoot() {
         }
     }
 
+    CompositionLocalProvider(LocalOpenChannel provides { url: String -> openChannel(url) }) {
     Box(Modifier.fillMaxSize()) {
         Aurora()
         when (current) {
@@ -216,6 +231,7 @@ fun NovaRoot() {
         if (update != null && Updater.announce && current is Route.Main) {
             UpdateBanner(update.versionName, Modifier.align(Alignment.TopEnd))
         }
+    }
     }
 }
 

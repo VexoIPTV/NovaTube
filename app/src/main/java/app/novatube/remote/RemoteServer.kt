@@ -1,5 +1,7 @@
 package app.novatube.remote
 
+import app.novatube.data.SubsEnrich
+import app.novatube.data.SubsImport
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -224,6 +226,25 @@ object RemoteServer {
                     val ok = onMain { Store.importJson(String(request.body, Charsets.UTF_8)) } ?: false
                     json(socket, "200 OK", JSONObject().put("ok", ok))
                 }
+                path == "/api/import-subs" && request.method == "POST" -> {
+                    val parsed = try {
+                        SubsImport.parse(String(request.body, Charsets.UTF_8))
+                    } catch (e: Exception) {
+                        emptyList()
+                    }
+                    if (parsed.isEmpty()) {
+                        json(socket, "200 OK", JSONObject().put("ok", false).put("error", "Keine Kanäle in der Datei gefunden"))
+                    } else {
+                        val added = onMain { Store.addSubscriptions(parsed) } ?: 0
+                        val total = onMain { Store.subs.size } ?: 0
+                        SubsEnrich.start(parsed)
+                        json(
+                            socket,
+                            "200 OK",
+                            JSONObject().put("ok", true).put("found", parsed.size).put("added", added).put("total", total),
+                        )
+                    }
+                }
                 else -> respond(socket, "404 Not Found", "text/plain; charset=utf-8", "Nicht gefunden".toByteArray())
             }
         } catch (e: Exception) {
@@ -331,6 +352,9 @@ a{color:#8ab4ff}
 <div class="card"><div class="row"><a id="bk" href="#">Backup herunterladen</a></div>
 <div class="row" style="margin-top:10px"><small>Backup einspielen:</small></div>
 <div class="row"><input type="file" id="f" accept=".json,application/json"><button onclick="restore()">Einspielen</button></div></div>
+<div class="card"><div class="row"><b>Abos importieren</b></div>
+<div class="row"><small>Datei aus YouTube (Takeout: abos.csv), NewPipe, FreeTube oder eine OPML-Datei.</small></div>
+<div class="row"><input type="file" id="sf" accept=".csv,.json,.opml,.xml,.txt"><button onclick="importSubs()">Importieren</button></div></div>
 <script>
 var pin=new URLSearchParams(location.search).get('pin')||'';
 function u(p,extra){return p+'?pin='+encodeURIComponent(pin)+(extra||'');}
@@ -351,6 +375,9 @@ function cmd(c,v){fetch(u('/api/cmd','&c='+c+(v?'&v='+v:''))).then(function(r){r
 function restore(){var f=document.getElementById('f').files[0];if(!f){say('Erst eine Datei wählen');return;}
  var rd=new FileReader();rd.onload=function(){fetch(u('/api/restore'),{method:'POST',body:rd.result}).then(function(r){return r.json();})
  .then(function(o){say(o.ok?'Backup eingespielt':'Das ist kein gültiges VexoTube-Backup');});};rd.readAsText(f);}
+function importSubs(){var f=document.getElementById('sf').files[0];if(!f){say('Erst eine Datei wählen');return;}
+ var rd=new FileReader();rd.onload=function(){fetch(u('/api/import-subs'),{method:'POST',body:rd.result}).then(function(r){return r.json();})
+ .then(function(o){say(o.ok?(o.added+' neue Kanäle hinzugefügt ('+o.found+' in der Datei, jetzt '+o.total+' Abos). Namen und Bilder laden im Hintergrund nach.'):(o.error||'Fehler'));});};rd.readAsText(f);}
 document.getElementById('bk').href=u('/api/backup');
 document.getElementById('q').addEventListener('keydown',function(e){if(e.key==='Enter')openQ();});
 status();setInterval(status,3000);

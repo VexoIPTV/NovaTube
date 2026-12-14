@@ -15,6 +15,10 @@ import org.json.JSONObject
 object Store {
     private lateinit var prefs: SharedPreferences
 
+    /** Einstellungen, die zum Gerät gehören und für alle Profile gleich sind (Handy-Fernbedienung). */
+    private lateinit var devicePrefs: SharedPreferences
+    private lateinit var appContext: Context
+
     val history = mutableStateListOf<HistoryEntry>()
     val subs = mutableStateListOf<ChannelItem>()
     val recentSearches = mutableStateListOf<String>()
@@ -27,13 +31,13 @@ object Store {
         internal abstract fun load(p: SharedPreferences)
     }
 
-    class BoolPref(private val key: String, private val default: Boolean) : Pref() {
+    class BoolPref(private val key: String, private val default: Boolean, private val device: Boolean = false) : Pref() {
         private val state = mutableStateOf(default)
         var value: Boolean
             get() = state.value
             set(v) {
                 state.value = v
-                prefs.edit().putBoolean(key, v).apply()
+                (if (device) devicePrefs else prefs).edit().putBoolean(key, v).apply()
             }
 
         init {
@@ -41,7 +45,7 @@ object Store {
         }
 
         override fun load(p: SharedPreferences) {
-            state.value = p.getBoolean(key, default)
+            state.value = (if (device) devicePrefs else p).getBoolean(key, default)
         }
     }
 
@@ -63,13 +67,13 @@ object Store {
         }
     }
 
-    class StringPref(private val key: String, private val default: String) : Pref() {
+    class StringPref(private val key: String, private val default: String, private val device: Boolean = false) : Pref() {
         private val state = mutableStateOf(default)
         var value: String
             get() = state.value
             set(v) {
                 state.value = v
-                prefs.edit().putString(key, v).apply()
+                (if (device) devicePrefs else prefs).edit().putString(key, v).apply()
             }
 
         init {
@@ -77,7 +81,7 @@ object Store {
         }
 
         override fun load(p: SharedPreferences) {
-            state.value = p.getString(key, default) ?: default
+            state.value = (if (device) devicePrefs else p).getString(key, default) ?: default
         }
     }
 
@@ -97,8 +101,8 @@ object Store {
     private val backgroundPref = BoolPref("backgroundPlay", false)
     private val frameRatePref = BoolPref("autoFrameRate", false)
     private val aspectPref = IntPref("aspectMode", 0)
-    private val remotePref = BoolPref("remoteEnabled", false)
-    private val remotePinPref = StringPref("remotePin", "")
+    private val remotePref = BoolPref("remoteEnabled", false, device = true)
+    private val remotePinPref = StringPref("remotePin", "", device = true)
 
     val maxHeight: Int get() = maxHeightPref.value
     val sponsorBlock: Boolean get() = sponsorPref.value
@@ -137,9 +141,27 @@ object Store {
         sbCategoriesPref.value.split(',').filter { it.isNotBlank() }.toSet()
 
     fun init(context: Context) {
-        prefs = context.applicationContext.getSharedPreferences("novatube", Context.MODE_PRIVATE)
-        prefList.forEach { it.load(prefs) }
+        appContext = context.applicationContext
+        devicePrefs = appContext.getSharedPreferences("novatube_device", Context.MODE_PRIVATE)
+        Profiles.init(appContext)
+        prefs = appContext.getSharedPreferences(Profiles.fileFor(Profiles.activeId), Context.MODE_PRIVATE)
+        migrateDeviceSettings()
+        reloadAll()
+    }
 
+    /** Früher lagen die Fernbedienungs-Einstellungen im (einzigen) Profil; jetzt gehören sie zum Gerät. */
+    private fun migrateDeviceSettings() {
+        if (devicePrefs.contains("migrated")) return
+        val legacy = appContext.getSharedPreferences("novatube", Context.MODE_PRIVATE)
+        val e = devicePrefs.edit()
+        if (legacy.contains("remoteEnabled")) e.putBoolean("remoteEnabled", legacy.getBoolean("remoteEnabled", false))
+        legacy.getString("remotePin", null)?.let { e.putString("remotePin", it) }
+        e.putBoolean("migrated", true).apply()
+    }
+
+    /** Liest alle Daten des aktiven Profils neu aus dem Speicher. */
+    private fun reloadAll() {
+        prefList.forEach { it.load(prefs) }
         history.clear()
         history.addAll(readHistory())
         subs.clear()
@@ -149,6 +171,15 @@ object Store {
         playlists.clear()
         playlists.addAll(readPlaylists())
         ensureLaterPlaylist()
+        hidden.clear()
+        hidden.addAll(readHidden())
+    }
+
+    /** Wechselt das Profil: alle Daten und Einstellungen werden die des neuen Profils. */
+    fun switchProfile(id: String) {
+        Profiles.select(id)
+        prefs = appContext.getSharedPreferences(Profiles.fileFor(id), Context.MODE_PRIVATE)
+        reloadAll()
     }
 
     fun setMaxHeight(value: Int) {
@@ -353,16 +384,7 @@ object Store {
             }
             editor.apply()
             // Alles neu aus dem Speicher lesen.
-            prefList.forEach { it.load(prefs) }
-            history.clear()
-            history.addAll(readHistory())
-            subs.clear()
-            subs.addAll(readSubs())
-            recentSearches.clear()
-            recentSearches.addAll(readStrings("recentSearches"))
-            playlists.clear()
-            playlists.addAll(readPlaylists())
-            ensureLaterPlaylist()
+            reloadAll()
             true
         } catch (e: Exception) {
             false
@@ -381,6 +403,10 @@ object Store {
         persistHistory()
     }
 
+    fun removeFromHistory(videoId: String) {
+        if (history.removeAll { it.video.id == videoId }) persistHistory()
+    }
+
     fun clearHistory() {
         history.clear()
         persistHistory()
@@ -395,6 +421,74 @@ object Store {
         val index = subs.indexOfFirst { it.url == channel.url }
         if (index >= 0) subs.removeAt(index) else subs.add(0, channel)
         persistSubs()
+    }
+
+    /** Fügt Kanäle hinzu, die noch nicht abonniert sind (neue ans Ende). Liefert die Zahl der neuen Abos. */
+    fun addSubscriptions(channels: List<ChannelItem>): Int {
+        val known = subs.map { it.url }.toHashSet()
+        var added = 0
+        for (c in channels) {
+            if (known.add(c.url)) {
+                subs.add(c)
+                added++
+            }
+        }
+        if (added > 0) persistSubs()
+        return added
+    }
+
+    /** Ersetzt die gespeicherten Angaben zu einem Kanal (z. B. nach dem Import mit Namen und Bild). */
+    fun updateSubscription(channel: ChannelItem) {
+        val i = subs.indexOfFirst { it.url == channel.url }
+        if (i < 0) return
+        subs[i] = channel
+        persistSubs()
+    }
+
+    /** Zeitpunkt, bis zu dem der Abo-Feed zuletzt gesehen wurde (für den „Neu“-Punkt). 0 = noch nie. */
+    val subsSeen: Long get() = prefs.getLong("subsSeen", 0L)
+
+    fun markSubsSeen() {
+        prefs.edit().putLong("subsSeen", System.currentTimeMillis()).apply()
+    }
+
+    // ---------- Ausgeblendete Kanäle ----------
+
+    data class HiddenChannel(val url: String, val name: String)
+
+    val hidden = mutableStateListOf<HiddenChannel>()
+
+    fun isHidden(channelUrl: String?): Boolean = channelUrl != null && hidden.any { it.url == channelUrl }
+
+    fun hideChannel(url: String, name: String) {
+        if (isHidden(url)) return
+        hidden.add(HiddenChannel(url, name))
+        persistHidden()
+    }
+
+    fun unhideChannel(url: String) {
+        if (hidden.removeAll { it.url == url }) persistHidden()
+    }
+
+    private fun persistHidden() {
+        val arr = JSONArray()
+        hidden.forEach {
+            val o = JSONObject()
+            o.put("url", it.url)
+            o.put("name", it.name)
+            arr.put(o)
+        }
+        prefs.edit().putString("hidden", arr.toString()).apply()
+    }
+
+    private fun readHidden(): List<HiddenChannel> = try {
+        val arr = JSONArray(prefs.getString("hidden", "[]") ?: "[]")
+        (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            HiddenChannel(o.getString("url"), o.optString("name"))
+        }
+    } catch (e: Exception) {
+        emptyList()
     }
 
     // ---------- Letzte Suchen ----------

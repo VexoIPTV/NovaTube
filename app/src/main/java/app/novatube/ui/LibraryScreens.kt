@@ -1,5 +1,7 @@
 package app.novatube.ui
 
+import androidx.compose.runtime.key
+import app.novatube.data.Profiles
 import androidx.compose.foundation.background
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
@@ -57,6 +59,10 @@ class SubsViewModel : ViewModel() {
     var loading by mutableStateOf(false)
     private var loadedFor: List<String> = emptyList()
 
+    /** Zeitpunkt des letzten Besuchs: Videos, die danach erschienen sind, bekommen „NEU“. */
+    val seenAt: Long = Store.subsSeen.takeIf { it > 0L } ?: (System.currentTimeMillis() - 2L * 24 * 3600 * 1000)
+    private var marked = false
+
     fun refresh(force: Boolean = false) {
         val channels = Store.subs.toList()
         val urls = channels.map { it.url }
@@ -73,6 +79,11 @@ class SubsViewModel : ViewModel() {
                 val list = YouTubeRepo.subscriptionFeed(channels)
                 feed.clear()
                 feed.addAll(list)
+                if (!marked && list.isNotEmpty()) {
+                    // Ab jetzt gilt alles bis hierher als gesehen, beim nächsten Start gibt es neue Markierungen.
+                    marked = true
+                    Store.markSubsSeen()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -159,10 +170,12 @@ fun SubsScreen(
                 }
             }
             itemsIndexed(vm.feed) { _, video ->
+                val published = YouTubeRepo.publishedAt(video.id)
                 VideoCard(
                     video = video,
                     onClick = { onOpenVideo(video) },
                     modifier = Modifier.fillMaxWidth(),
+                    badge = if (published != null && published > vm.seenAt) "NEU" else null,
                 )
             }
         }
@@ -229,6 +242,8 @@ fun SettingsScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var backupMessage by remember { mutableStateOf<String?>(null) }
+    var dialog by remember { mutableStateOf<String?>(null) }
+    var firstPin by remember { mutableStateOf("") }
     val backupFile = remember {
         File(context.getExternalFilesDir(null) ?: context.filesDir, "VexoTube-Backup.json")
     }
@@ -418,6 +433,74 @@ fun SettingsScreen() {
         }
         item {
             SettingRow(
+                title = "Profil wechseln",
+                subtitle = "Aktiv: " + Profiles.active.name + ". Jedes Profil hat eigene Abos, Verlauf, Playlists und Einstellungen.",
+                value = "Wechseln",
+                onClick = {
+                    Profiles.cancelable = true
+                    Profiles.picking = true
+                },
+            )
+        }
+        item {
+            SettingRow(
+                title = "Neues Profil",
+                subtitle = "Zum Beispiel für Partner oder Kinder. Bis zu " + Profiles.MAX + " Profile.",
+                value = Profiles.list.size.toString() + " von " + Profiles.MAX,
+                onClick = {
+                    if (Profiles.list.size < Profiles.MAX) dialog = "new"
+                },
+            )
+        }
+        item {
+            SettingRow(
+                title = "Profilname ändern",
+                subtitle = null,
+                value = Profiles.active.name,
+                onClick = { dialog = "rename" },
+            )
+        }
+        item {
+            SettingRow(
+                title = "PIN für dieses Profil",
+                subtitle = "Fragt beim Öffnen des Profils nach vier Ziffern. Das ist ein Zugangsschutz, kein Jugendschutz: Inhalte werden dadurch nicht gefiltert.",
+                value = if (Profiles.active.hasPin) "An" else "Aus",
+                onClick = { dialog = if (Profiles.active.hasPin) "pin-off" else "pin-new" },
+            )
+        }
+        if (Profiles.activeId != Profiles.MAIN) {
+            item {
+                SettingRow(
+                    title = "Dieses Profil löschen",
+                    subtitle = "Entfernt das Profil mit allen seinen Abos, Playlists und dem Verlauf.",
+                    value = "Löschen",
+                    onClick = { dialog = "delete" },
+                )
+            }
+        }
+        item {
+            SettingRow(
+                title = "Ausgeblendete Kanäle",
+                subtitle = "Kanäle, die du über das Menü eines Videos ausgeblendet hast (OK lange drücken). OK blendet sie wieder ein.",
+                value = Store.hidden.size.toString(),
+                onClick = { dialog = "hidden" },
+            )
+        }
+        item {
+            SettingRow(
+                title = "Abos importieren",
+                subtitle = "Aus YouTube (Google Takeout, abos.csv), NewPipe oder FreeTube: Handy-Fernbedienung einschalten, die Seite am Handy öffnen und die Datei unter „Abos importieren“ wählen.",
+                value = Store.subs.size.toString() + " Abos",
+                onClick = {
+                    if (!Store.remoteEnabled) {
+                        Store.setRemoteEnabled(true)
+                        RemoteServer.sync()
+                    }
+                },
+            )
+        }
+        item {
+            SettingRow(
                 title = "Backup speichern",
                 subtitle = backupMessage ?: "Einstellungen, Abos, Verlauf und Playlists in eine Datei sichern (oder per Handy-Fernbedienung laden).",
                 value = "Speichern",
@@ -473,6 +556,92 @@ fun SettingsScreen() {
                 color = Pal.TextDim,
             )
         }
+    }
+
+    when (dialog) {
+        "new" -> TextEntryDialog(
+            title = "Neues Profil",
+            initial = "",
+            placeholder = "Name",
+            onDone = { name ->
+                val created = Profiles.add(name)
+                dialog = null
+                if (created != null) Store.switchProfile(created.id)
+            },
+            onDismiss = { dialog = null },
+        )
+        "rename" -> TextEntryDialog(
+            title = "Profilname ändern",
+            initial = Profiles.active.name,
+            placeholder = "Name",
+            onDone = { name ->
+                Profiles.rename(Profiles.activeId, name)
+                dialog = null
+            },
+            onDismiss = { dialog = null },
+        )
+        "pin-new" -> key("pin-new") {
+            PinDialog(
+                title = "Neue PIN",
+                subtitle = "Vier Ziffern wählen",
+                onComplete = { entered ->
+                    firstPin = entered
+                    dialog = "pin-again"
+                    true
+                },
+                onDismiss = { dialog = null },
+            )
+        }
+        "pin-again" -> key("pin-again") {
+            PinDialog(
+                title = "PIN wiederholen",
+                errorText = "Stimmt nicht überein",
+                onComplete = { entered ->
+                    if (entered == firstPin) {
+                        Profiles.setPin(Profiles.activeId, entered)
+                        firstPin = ""
+                        dialog = null
+                        true
+                    } else {
+                        false
+                    }
+                },
+                onDismiss = { dialog = null },
+            )
+        }
+        "pin-off" -> PinDialog(
+            title = "PIN entfernen",
+            subtitle = "Zur Bestätigung die aktuelle PIN eingeben",
+            onComplete = { entered ->
+                if (Profiles.checkPin(Profiles.activeId, entered)) {
+                    Profiles.setPin(Profiles.activeId, null)
+                    dialog = null
+                    true
+                } else {
+                    false
+                }
+            },
+            onDismiss = { dialog = null },
+        )
+        "delete" -> NovaDialog("Profil „" + Profiles.active.name + "“ löschen?", onDismiss = { dialog = null }) {
+            Text(
+                "Abos, Playlists und Verlauf dieses Profils gehen verloren.",
+                style = Type.body,
+                color = Pal.TextDim,
+            )
+            DialogItem(text = "Abbrechen", onClick = { dialog = null }, autoFocus = true)
+            DialogItem(
+                text = "Ja, löschen",
+                onClick = {
+                    val id = Profiles.activeId
+                    dialog = null
+                    Store.switchProfile(Profiles.MAIN)
+                    Profiles.delete(id)
+                },
+            )
+        }
+        "hidden" -> HiddenChannelsDialog(onDismiss = { dialog = null })
+        else -> Unit
     }
 }
 

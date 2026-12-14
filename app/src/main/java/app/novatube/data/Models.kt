@@ -57,3 +57,20 @@ data class HistoryEntry(
     val canResume: Boolean
         get() = positionMs > 15_000 && (durationMs <= 0 || positionMs < durationMs - 30_000)
 }
+
+/** Ein Kommentar unter einem Video. */
+data class CommentItem(
+    val id: String,
+    val author: String,
+    val avatar: String?,
+    val text: String,
+    val likes: String,
+    val date: String,
+    val replies: Int,
+    val pinned: Boolean,
+    val byOwner: Boolean,
+    val hearted: Boolean,
+)
+
+/** Eine Seite Kommentare plus Verweis auf die nächste. */
+data class CommentPage(val items: List<CommentItem>, val next: Page?, val disabled: Boolean, val total: Int)

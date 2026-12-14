@@ -48,8 +48,10 @@ fun VideoCard(
     progress: Float = 0f,
     focusRequester: FocusRequester? = null,
     onFocusChange: (Boolean) -> Unit = {},
+    badge: String? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
     val shown = rememberShown(video)
     LaunchedEffect(focused, video.url) {
         if (focused && !video.isLive) {
@@ -69,8 +71,22 @@ fun VideoCard(
                 focused = it
                 onFocusChange(it)
             },
+            onLongClick = { menuOpen = true },
         ) { _ ->
             Thumb(shown.thumbnail, Modifier.fillMaxSize())
+            if (badge != null) {
+                Text(
+                    badge,
+                    style = Type.badge,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Pal.Accent)
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                )
+            }
             if (video.isLive) {
                 LiveBadge(Modifier.align(Alignment.BottomStart).padding(8.dp))
             } else if (video.durationSec > 0) {
@@ -112,6 +128,7 @@ fun VideoCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (menuOpen) VideoMenu(video, onDismiss = { menuOpen = false })
     }
 }
 

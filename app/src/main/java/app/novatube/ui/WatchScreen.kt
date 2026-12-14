@@ -1,5 +1,9 @@
 package app.novatube.ui
 
+import app.novatube.data.CommentItem
+import org.schabi.newpipe.extractor.Page
+import kotlinx.coroutines.CancellationException
+import androidx.compose.runtime.mutableStateListOf
 import android.view.KeyEvent as AKeyEvent
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
@@ -105,7 +109,113 @@ import app.novatube.player.PlayerController
 import app.novatube.player.PlaybackPlan
 import kotlinx.coroutines.delay
 
-private enum class Panel { Quality, Speed, Subtitles, Related, More, Chapters, Sleep, Info, Playlists }
+private enum class Panel { Quality, Speed, Subtitles, Related, More, Chapters, Sleep, Info, Playlists, Comments }
+
+/** Geladene Kommentare zu einem Video; wird nur gefüllt, solange das Kommentar-Fenster offen ist. */
+private class CommentsState(private val url: String) {
+    val items = mutableStateListOf<CommentItem>()
+    var next by mutableStateOf<Page?>(null)
+    var loading by mutableStateOf(false)
+    var disabled by mutableStateOf(false)
+    var failed by mutableStateOf(false)
+    var total by mutableIntStateOf(0)
+    private var started = false
+
+    suspend fun loadFirst() {
+        if (started) return
+        started = true
+        loading = true
+        failed = false
+        try {
+            val page = YouTubeRepo.comments(url)
+            items.addAll(page.items)
+            next = page.next
+            disabled = page.disabled
+            total = page.total
+        } catch (e: CancellationException) {
+            started = false
+            throw e
+        } catch (e: Exception) {
+            failed = true
+            started = false
+        }
+        loading = false
+    }
+
+    suspend fun loadMore() {
+        val page = next ?: return
+        if (loading) return
+        loading = true
+        try {
+            val more = YouTubeRepo.moreComments(url, page)
+            val known = items.map { it.id }.toHashSet()
+            items.addAll(more.items.filter { it.id.isBlank() || known.add(it.id) })
+            next = more.next
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failed = true
+        }
+        loading = false
+    }
+}
+
+@Composable
+private fun CommentRow(comment: CommentItem) {
+    var expanded by remember { mutableStateOf(false) }
+    Focusable(
+        onClick = { expanded = !expanded },
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        focusedScale = 1.02f,
+    ) { focused ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(if (focused) Color(0x40FFFFFF) else Color(0x14FFFFFF))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            Thumb(
+                comment.avatar,
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x33FFFFFF)),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    buildList {
+                        if (comment.pinned) add("Angeheftet")
+                        add(comment.author.ifBlank { "Unbekannt" })
+                        if (comment.date.isNotBlank()) add(comment.date)
+                    }.joinToString(" · "),
+                    style = Type.meta,
+                    color = if (comment.byOwner) Pal.AccentSoft else Pal.TextDim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    comment.text,
+                    style = Type.body,
+                    color = Pal.Text,
+                    maxLines = if (expanded) Int.MAX_VALUE else 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val extras = buildList {
+                    if (comment.likes.isNotBlank()) add("👍 " + comment.likes)
+                    if (comment.hearted) add("♥ vom Kanal")
+                    if (comment.replies > 0) add(comment.replies.toString() + " Antworten")
+                }
+                if (extras.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(extras.joinToString("   "), style = Type.meta, color = Pal.TextDim)
+                }
+            }
+        }
+    }
+}
 
 private val sleepOptions = listOf(0, 15, 30, 45, 60, 90)
 
@@ -1065,6 +1175,11 @@ private fun SidePanel(
     val plan = controller.plan
     val listState = rememberLazyListState()
     val initial = remember { FocusRequester() }
+    val comments = remember(video.url) { CommentsState(video.url) }
+    val commentScope = rememberCoroutineScope()
+    LaunchedEffect(kind, video.url) {
+        if (kind == Panel.Comments) comments.loadFirst()
+    }
 
     val title = when (kind) {
         Panel.Quality -> "Qualität"
@@ -1076,6 +1191,7 @@ private fun SidePanel(
         Panel.Sleep -> "Schlaf-Timer"
         Panel.Info -> "Statistik"
         Panel.Playlists -> "Zu Playlist hinzufügen"
+        Panel.Comments -> "Kommentare" + if (comments.total > 0) " (" + Fmt.count(comments.total.toLong()) + ")" else ""
     }
 
     val startIndex = when (kind) {
@@ -1086,7 +1202,7 @@ private fun SidePanel(
             if (label == null) 0 else (plan?.subtitles?.indexOfFirst { it.label == label } ?: -1) + 1
         }
         Panel.Chapters -> controller.chapters.indexOf(controller.currentChapter).coerceAtLeast(0)
-        Panel.Sleep, Panel.Related, Panel.More, Panel.Info, Panel.Playlists -> 0
+        Panel.Sleep, Panel.Related, Panel.More, Panel.Info, Panel.Playlists, Panel.Comments -> 0
     }
 
     LaunchedEffect(kind) {
@@ -1097,7 +1213,7 @@ private fun SidePanel(
     Column(
         Modifier
             .fillMaxHeight()
-            .width(380.dp)
+            .width(if (kind == Panel.Comments) 560.dp else 380.dp)
             .background(Brush.horizontalGradient(listOf(Color(0xB30F0F0F), Color(0xF50F0F0F))))
             .padding(start = 28.dp, end = 28.dp, top = 40.dp),
     ) {
@@ -1223,9 +1339,67 @@ private fun SidePanel(
                             null,
                         )
                     }
+                    item { PanelItem("Kommentare", false, { onSwitch(Panel.Comments) }, null) }
                     item { PanelItem("Statistik und Ladeprotokoll", false, { onSwitch(Panel.Info) }, null) }
                     if (!channelUrl.isNullOrBlank()) {
                         item { PanelItem("Zum Kanal", false, { onOpenChannel(channelUrl) }, null) }
+                    }
+                }
+                Panel.Comments -> {
+                    item { PanelItem("Schließen", false, onClose, initial) }
+                    if (comments.disabled) {
+                        item {
+                            Text(
+                                "Die Kommentare sind für dieses Video ausgeschaltet.",
+                                style = Type.body,
+                                color = Pal.TextDim,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
+                    }
+                    itemsIndexed(comments.items) { _, comment -> CommentRow(comment) }
+                    if (comments.loading) {
+                        item {
+                            Row(
+                                Modifier.fillMaxWidth().height(60.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Spinner()
+                            }
+                        }
+                    } else if (comments.failed) {
+                        item {
+                            PanelItem(
+                                "Kommentare konnten nicht geladen werden – erneut versuchen",
+                                false,
+                                {
+                                    comments.failed = false
+                                    commentScope.launch {
+                                        if (comments.items.isEmpty()) comments.loadFirst() else comments.loadMore()
+                                    }
+                                },
+                                null,
+                            )
+                        }
+                    } else if (comments.next != null) {
+                        item {
+                            PanelItem(
+                                "Weitere Kommentare laden",
+                                false,
+                                { commentScope.launch { comments.loadMore() } },
+                                null,
+                            )
+                        }
+                    } else if (comments.items.isEmpty() && !comments.disabled) {
+                        item {
+                            Text(
+                                "Noch keine Kommentare.",
+                                style = Type.body,
+                                color = Pal.TextDim,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
                     }
                 }
                 Panel.Playlists -> {

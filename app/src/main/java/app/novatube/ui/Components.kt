@@ -1,5 +1,10 @@
 package app.novatube.ui
 
+import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.nativeKeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -68,9 +73,12 @@ fun Focusable(
     focusedScale: Float = 1.06f,
     ring: Boolean = true,
     onFocusChange: (Boolean) -> Unit = {},
+    onLongClick: (() -> Unit)? = null,
     content: @Composable BoxScope.(Boolean) -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    // Merkt sich, dass ein langer Druck schon behandelt wurde, damit beim Loslassen kein Klick folgt.
+    val longHandled = remember { BooleanArray(1) }
     val scale by animateFloatAsState(if (focused) focusedScale else 1f, tween(150), label = "focusScale")
     val glow by animateFloatAsState(if (focused) 1f else 0f, tween(180), label = "focusGlow")
     val interaction = remember { MutableInteractionSource() }
@@ -100,6 +108,36 @@ fun Focusable(
                 focused = it.isFocused
                 onFocusChange(it.isFocused)
             }
+            .then(
+                if (onLongClick != null) {
+                    Modifier.onPreviewKeyEvent { e ->
+                        val code = e.nativeKeyEvent.keyCode
+                        val center = code == AndroidKeyEvent.KEYCODE_DPAD_CENTER ||
+                            code == AndroidKeyEvent.KEYCODE_ENTER ||
+                            code == AndroidKeyEvent.KEYCODE_NUMPAD_ENTER
+                        val down = e.type == KeyEventType.KeyDown
+                        when {
+                            down && center && e.nativeKeyEvent.repeatCount == 0 -> {
+                                longHandled[0] = false
+                                false
+                            }
+                            down && (code == AndroidKeyEvent.KEYCODE_MENU || (center && e.nativeKeyEvent.isLongPress)) -> {
+                                longHandled[0] = true
+                                onLongClick()
+                                true
+                            }
+                            down && center && longHandled[0] -> true
+                            e.type == KeyEventType.KeyUp && center && longHandled[0] -> {
+                                longHandled[0] = false
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {
         content(focused)

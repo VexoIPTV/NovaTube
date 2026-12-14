@@ -8,6 +8,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import androidx.core.text.HtmlCompat
+import okhttp3.Request
+import java.util.concurrent.ConcurrentHashMap
+import org.schabi.newpipe.extractor.comments.CommentsInfo
+import org.schabi.newpipe.extractor.comments.CommentsInfoItem
+import org.schabi.newpipe.extractor.stream.Description
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.Image
 import org.schabi.newpipe.extractor.InfoItem
@@ -101,7 +109,8 @@ object YouTubeRepo {
         count = streamCount,
     )
 
-    private fun shown(video: VideoItem): Boolean = !(Store.hideShorts && video.isShort)
+    private fun shown(video: VideoItem): Boolean =
+        !(Store.hideShorts && video.isShort) && !Store.isHidden(video.channelUrl)
 
     private fun toEntry(item: InfoItem): Entry? = when (item) {
         is StreamInfoItem -> item.toVideo().takeIf { shown(it) }
@@ -315,8 +324,108 @@ object YouTubeRepo {
             )
         }
 
-    /** Neueste Videos aller Abos, reihum gemischt (jeder Kanal liefert seine neuesten zuerst). */
+    // ---------- Abo-Feed über die Kanal-Feeds von YouTube ----------
+
+    private val publishedAtMap = ConcurrentHashMap<String, Long>()
+
+    /** Veröffentlichungszeit eines Videos aus dem Abo-Feed (Millisekunden), falls bekannt. */
+    fun publishedAt(videoId: String): Long? = publishedAtMap[videoId]
+
+    private fun rssEntries(channel: ChannelItem): List<Rss.Entry>? {
+        val id = Rss.channelId(channel.url) ?: return null
+        return try {
+            val request = Request.Builder()
+                .url(Rss.feedUrl(id))
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0")
+                .build()
+            Net.client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                Rss.parse(response.body?.string() ?: "", channel.url).take(12)
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Neueste Videos aller Abos, nach Datum sortiert. Nutzt die kleinen Kanal-Feeds (acht gleichzeitig), das geht für
+     * hunderte Kanäle in wenigen Sekunden. Nur wenn kein einziger Feed erreichbar ist, greift die langsame Ersatzlösung.
+     */
     suspend fun subscriptionFeed(channels: List<ChannelItem>): List<VideoItem> = coroutineScope {
+        val gate = Semaphore(8)
+        val results = channels.map { ch ->
+            async(Dispatchers.IO) { gate.withPermit { rssEntries(ch) } }
+        }.awaitAll()
+        if (results.none { it != null }) return@coroutineScope subscriptionFeedSlow(channels)
+        val sorted = results.filterNotNull().flatten()
+            .sortedByDescending { it.publishedMs }
+            .filter { shown(it.video) }
+            .distinctBy { it.video.id }
+            .take(150)
+        sorted.forEach { publishedAtMap[it.video.id] = it.publishedMs }
+        sorted.map { it.video }
+    }
+
+    /** Name, Bild und Abonnentenzahl eines Kanals (leichter als die ganze Kanalseite). */
+    suspend fun channelLite(url: String): ChannelItem = withContext(Dispatchers.IO) {
+        val info = ChannelInfo.getInfo(service, url)
+        ChannelItem(
+            url = url,
+            name = info.name ?: "",
+            avatar = info.avatars.pick(240),
+            subscribers = info.subscriberCount,
+            description = info.description,
+        )
+    }
+
+    // ---------- Kommentare ----------
+
+    private fun CommentsInfoItem.toComment(): CommentItem {
+        val description = commentText
+        val raw = description?.content ?: ""
+        val text = if (description != null && description.type == Description.HTML) {
+            HtmlCompat.fromHtml(raw, HtmlCompat.FROM_HTML_MODE_COMPACT).toString().trim()
+        } else {
+            raw.trim()
+        }
+        val likes = textualLikeCount?.takeIf { it.isNotBlank() }
+            ?: if (likeCount >= 0) likeCount.toString() else ""
+        return CommentItem(
+            id = commentId ?: "",
+            author = (uploaderName ?: "").removePrefix("@"),
+            avatar = uploaderAvatars.pick(64),
+            text = text,
+            likes = likes,
+            date = textualUploadDate ?: "",
+            replies = if (replyCount >= 0) replyCount else 0,
+            pinned = isPinned,
+            byOwner = isChannelOwner,
+            hearted = isHeartedByUploader,
+        )
+    }
+
+    suspend fun comments(url: String): CommentPage = withContext(Dispatchers.IO) {
+        val info = CommentsInfo.getInfo(service, url)
+        CommentPage(
+            items = info.relatedItems.map { it.toComment() },
+            next = nextOf(info.hasNextPage(), info.nextPage),
+            disabled = info.isCommentsDisabled,
+            total = info.commentsCount,
+        )
+    }
+
+    suspend fun moreComments(url: String, page: Page): CommentPage = withContext(Dispatchers.IO) {
+        val result = CommentsInfo.getMoreItems(service, url, page)
+        CommentPage(
+            items = result.items.map { it.toComment() },
+            next = nextOf(result.hasNextPage(), result.nextPage),
+            disabled = false,
+            total = 0,
+        )
+    }
+
+    /** Langsame Ersatzlösung über den Extractor (nur die ersten 12 Kanäle), falls die Feeds nicht erreichbar sind. */
+    private suspend fun subscriptionFeedSlow(channels: List<ChannelItem>): List<VideoItem> = coroutineScope {
         val lists: List<List<VideoItem>> = channels.take(12).map { ch ->
             async {
                 try {

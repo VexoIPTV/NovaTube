@@ -383,7 +383,7 @@ object YouTubeRepo {
     private fun CommentsInfoItem.toComment(): CommentItem {
         val description = commentText
         val raw = description?.content ?: ""
-        val text = if (description != null && description.type == Description.HTML) {
+        val text = if (description != null && description.type == Description.Type.HTML) {
             HtmlCompat.fromHtml(raw, HtmlCompat.FROM_HTML_MODE_COMPACT).toString().trim()
         } else {
             raw.trim()

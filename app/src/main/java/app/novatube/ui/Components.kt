@@ -3,7 +3,6 @@ package app.novatube.ui
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.nativeKeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode

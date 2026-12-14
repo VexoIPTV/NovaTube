@@ -3,8 +3,9 @@
 YouTube-Client nur für **Android TV** (Kotlin, Jetpack Compose, Media3/ExoPlayer, NewPipeExtractor).
 Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
 
-> **Stand (1.2.2):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
-> (Hintergrund-Wiedergabe, automatische Bildrate, Handy-Fernbedienung, Auto-Update, DeArrow-Bilder).
+> **Stand (1.3.0):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
+> (Menü bei langem OK, Profile und PIN, Kommentare, Abo-Import, Hintergrund-Wiedergabe, automatische Bildrate,
+> Handy-Fernbedienung, Auto-Update, DeArrow-Bilder).
 > Rechne mit Fehlerbehebung nach den ersten Tests auf dem Gerät.
 
 ## Funktionen
@@ -12,7 +13,14 @@ Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
 - **Start:** Videozeilen im Stil von YouTube TV (weißer Fokusrahmen, rote Akzente) für Weiterschauen, Abos, Live, Musik, Gaming, Filme
 - **Suche:** Eingabe mit Vorschlägen und letzten Suchen, Ergebnisse als Raster (Videos oder Kanäle), automatisches Nachladen
 - **Kanäle:** Kopfbereich mit Banner, Abonnieren-Knopf, Videoliste
-- **Abos:** gemeinsamer Feed aller abonnierten Kanäle (lokal gespeichert, kein Konto nötig)
+- **Abos:** gemeinsamer Feed aller abonnierten Kanäle (lokal gespeichert, kein Konto nötig), schnell über die
+  RSS-Feeds der Kanäle, neue Videos tragen ein „NEU“. **Import** aus YouTube (Takeout, abos.csv), NewPipe, FreeTube
+  oder OPML über die Handy-Seite
+- **Menü zu jedem Video** (OK lange drücken oder Menütaste): Später ansehen, Zu Playlist, Zum Kanal, Kanal ausblenden,
+  Aus dem Verlauf entfernen
+- **Kommentare** im Player (Menü „Mehr“), mit Nachladen
+- **Profile** (bis zu 5, je mit eigenen Abos, Verlauf, Playlists und Einstellungen) mit optionaler **PIN** –
+  ein Zugangsschutz, kein Jugendschutz: Inhalte werden nicht gefiltert
 - **Verlauf:** zuletzt gesehen, mit Fortschrittsbalken; Videos setzen dort fort, wo du aufgehört hast
 - **Player:** bis 4K (VP9/AV1/H.264), Qualitätswahl, Tempo 0,5×–2×, Untertitel, Live per HLS,
   SponsorBlock (überspringt Sponsor, Eigenwerbung, Intro, Abspann), automatisch nächstes Video
@@ -27,7 +35,7 @@ Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
 - **SponsorBlock** mit wählbaren Kategorien, **DeArrow** (sachliche Titel und Vorschaubilder, optional)
 - **Sprachsuche** (wenn das Gerät eine Spracherkennung hat)
 - **Handy-Fernbedienung:** kleiner Webserver im WLAN (aus, solange nicht eingeschaltet; PIN-geschützt):
-  Links abspielen, suchen, Play/Pause, Spulen, Tempo, Backup laden und einspielen
+  Links abspielen, suchen, Play/Pause, Spulen, Tempo, Backup laden und einspielen, Abos importieren
 - **Backup** (Datei im App-Ordner oder über die Handy-Fernbedienung) und **Auto-Update** (prüft `download/version.json` auf GitHub,
   lädt die APK und startet die Installation)
 - **Einstellungen:** Auflösung, Videoformat, SponsorBlock-Kategorien, Autoplay, Untertitel, Dislike-Zahlen, Shorts,

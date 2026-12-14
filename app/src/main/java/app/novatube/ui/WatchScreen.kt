@@ -77,6 +77,9 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import app.novatube.data.Fmt
+import app.novatube.data.Updater
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import app.novatube.data.rememberShown
 import coil.Coil
 import coil.request.ImageRequest
@@ -210,6 +213,8 @@ fun WatchScreen(
     }
 
     LaunchedEffect(retryKey) { controller.load(video) }
+
+    val updateScope = rememberCoroutineScope()
 
     // Hintergrund-Wiedergabe: ein Dienst hält die App am Leben, solange diese Ansicht offen ist.
     val backgroundPlay = Store.backgroundPlay
@@ -650,6 +655,36 @@ fun WatchScreen(
                     )
                     Spacer(Modifier.width(12.dp))
                     NovaButton(text = "Zurück", onClick = onBack)
+                }
+
+                // YouTube ändert sich laufend: Gibt es eine neuere App-Version, wird sie hier gleich angeboten.
+                LaunchedEffect(Unit) { Updater.check(context, silent = true) }
+                val update = Updater.available
+                if (update != null) {
+                    Spacer(Modifier.height(20.dp))
+                    Text(
+                        "Für VexoTube gibt es ein Update (" + update.versionName + "). Das behebt solche Fehler oft.",
+                        style = Type.body,
+                        color = Pal.Text,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 80.dp),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    NovaButton(
+                        text = "Update installieren",
+                        onClick = { updateScope.launch { Updater.install(context) } },
+                    )
+                    val note = Updater.status
+                    if (note != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            note,
+                            style = Type.meta,
+                            color = Pal.TextDim,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 80.dp),
+                        )
+                    }
                 }
                 if (controller.diagnostics.isNotEmpty()) {
                     Spacer(Modifier.height(22.dp))

@@ -1,0 +1,211 @@
+name: YouTube-Wächter
+
+# Läuft jeden Tag: prüft, ob YouTube noch mit der eingebauten Extractor-Version funktioniert und ob es eine neuere
+# Extractor-Version gibt. Ist eine da (und kaputt ist sie nicht), baut der Wächter die App neu, signiert sie mit dem
+# festen Schlüssel und veröffentlicht sie. Die App holt sich das Update dann selbst.
+
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+    inputs:
+      erzwingen:
+        description: 'Auch ohne neue Extractor-Version neu bauen (zum Testen des ganzen Ablaufs)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: waechter
+  cancel-in-progress: false
+
+env:
+  # SHA-256 des Zertifikats der installierten App. Passt der Schlüssel nicht dazu, wird nichts veröffentlicht.
+  ERWARTETES_ZERTIFIKAT: 8D8C69B0DFB3373CE54A29A5B6EE5588B40E3B87DDA5F3A44BA86089B4333E41
+
+jobs:
+  waechter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Quelltext holen
+        uses: actions/checkout@v4
+
+      - name: Java 17 einrichten
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Gradle einrichten
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Wrapper ausführbar machen
+        run: chmod +x gradlew tools/signieren/signieren.sh
+
+      - name: Versionen vergleichen
+        id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=$(grep -oP '^newpipe = "\K[^"]+' gradle/libs.versions.toml)
+          latest=$(gh api repos/TeamNewPipe/NewPipeExtractor/releases/latest --jq .tag_name)
+          newer=false
+          if [ "$current" != "$latest" ] && [ "$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -1)" = "$latest" ]; then
+            newer=true
+          fi
+          echo "current=$current" >> "$GITHUB_OUTPUT"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          echo "newer=$newer" >> "$GITHUB_OUTPUT"
+
+      - name: YouTube-Test mit der eingebauten Version
+        id: aktuell
+        working-directory: tools/waechter
+        run: |
+          rm -f waechter-status.txt waechter-report.txt
+          ../../gradlew -p . run --console=plain -q --no-daemon -Pextractor=${{ steps.ver.outputs.current }} || echo "Test konnte nicht laufen"
+          echo "status=$(cat waechter-status.txt 2>/dev/null || echo fehler)" >> "$GITHUB_OUTPUT"
+          cp waechter-report.txt ../../bericht-aktuell.txt 2>/dev/null || true
+
+      - name: YouTube-Test mit der neuen Version
+        id: neu
+        if: steps.ver.outputs.newer == 'true'
+        working-directory: tools/waechter
+        run: |
+          rm -f waechter-status.txt waechter-report.txt
+          ../../gradlew -p . run --console=plain -q --no-daemon -Pextractor=${{ steps.ver.outputs.latest }} || echo "Test konnte nicht laufen"
+          echo "status=$(cat waechter-status.txt 2>/dev/null || echo fehler)" >> "$GITHUB_OUTPUT"
+          cp waechter-report.txt ../../bericht-neu.txt 2>/dev/null || true
+
+      - name: Entscheiden
+        id: plan
+        run: |
+          cur="${{ steps.aktuell.outputs.status }}"
+          new="${{ steps.neu.outputs.status }}"
+          newer="${{ steps.ver.outputs.newer }}"
+          upgrade=false
+          build=false
+          alarm=""
+          if [ "$newer" = "true" ] && [ "$new" != "broken" ] && [ "$new" != "fehler" ] && [ -n "$new" ]; then
+            upgrade=true
+            build=true
+          fi
+          if [ "${{ inputs.erzwingen }}" = "true" ]; then
+            build=true
+          fi
+          if [ "$cur" = "broken" ] && [ "$upgrade" != "true" ]; then
+            alarm="YouTube-Test fehlgeschlagen und es gibt keine passende neue Extractor-Version. Die App könnte gerade nicht funktionieren."
+          fi
+          if [ "$newer" = "true" ] && [ "$new" = "broken" ]; then
+            alarm="Neue Extractor-Version ${{ steps.ver.outputs.latest }} ist da, besteht den YouTube-Test aber nicht."
+          fi
+          if [ "$cur" = "fehler" ]; then
+            alarm="Der Wächter-Test selbst konnte nicht laufen."
+          fi
+          echo "upgrade=$upgrade" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "alarm=$alarm" >> "$GITHUB_OUTPUT"
+
+      - name: Versionsnummern hochzählen
+        id: bump
+        if: steps.plan.outputs.build == 'true'
+        run: |
+          if [ "${{ steps.plan.outputs.upgrade }}" = "true" ]; then
+            sed -i "s/^newpipe = \".*\"/newpipe = \"${{ steps.ver.outputs.latest }}\"/" gradle/libs.versions.toml
+          fi
+          code=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)
+          name=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          newcode=$((code + 1))
+          IFS=. read -r a b c <<< "$name"
+          newname="$a.$b.$((c + 1))"
+          sed -i "s/versionCode = $code/versionCode = $newcode/; s/versionName = \"$name\"/versionName = \"$newname\"/" app/build.gradle.kts
+          echo "code=$newcode" >> "$GITHUB_OUTPUT"
+          echo "name=$newname" >> "$GITHUB_OUTPUT"
+
+      - name: App bauen
+        if: steps.plan.outputs.build == 'true'
+        run: |
+          # JitPack baut neue Extractor-Versionen beim ersten Abruf; deshalb ein paar Versuche.
+          for i in 1 2 3; do
+            ./gradlew assembleRelease --stacktrace && break
+            if [ "$i" = "3" ]; then exit 1; fi
+            echo "Versuch $i fehlgeschlagen, warte kurz …"
+            sleep 90
+          done
+
+      - name: Signieren
+        id: sign
+        if: steps.plan.outputs.build == 'true'
+        env:
+          NOVA_KEYSTORE_B64: ${{ secrets.NOVA_KEYSTORE_B64 }}
+          NOVA_KEYSTORE_PASSWORD: ${{ secrets.NOVA_KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -p out
+          if [ -z "$NOVA_KEYSTORE_B64" ] || [ -z "$NOVA_KEYSTORE_PASSWORD" ]; then
+            echo "Kein Schlüssel hinterlegt: APK bleibt unsigniert."
+            cp app/build/outputs/apk/release/app-release.apk out/NovaTube.apk
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tools/signieren/signieren.sh app/build/outputs/apk/release/app-release.apk out/NovaTube.apk "$ERWARTETES_ZERTIFIKAT"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Veröffentlichen
+        id: publish
+        if: steps.sign.outputs.signed == 'true'
+        run: |
+          cp out/NovaTube.apk download/NovaTube.apk
+          if [ "${{ steps.plan.outputs.upgrade }}" = "true" ]; then
+            notes="YouTube-Anpassung (Extractor ${{ steps.ver.outputs.latest }})"
+          else
+            notes="Neu gebaut"
+          fi
+          printf '{\n  "versionCode": %s,\n  "versionName": "%s",\n  "notes": "%s"\n}\n' \
+            "${{ steps.bump.outputs.code }}" "${{ steps.bump.outputs.name }}" "$notes" > download/version.json
+          git config user.name "VexoTube Wächter"
+          git config user.email "waechter@users.noreply.github.com"
+          git add -f download/NovaTube.apk download/version.json app/build.gradle.kts gradle/libs.versions.toml
+          git commit -m "Wächter: Version ${{ steps.bump.outputs.name }} ($notes)"
+          git pull --rebase origin main
+          git push origin HEAD:main
+          echo "published=true" >> "$GITHUB_OUTPUT"
+
+      - name: Unsignierte APK ablegen
+        if: steps.sign.outputs.signed == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NovaTube-APK-unsigniert
+          path: out/NovaTube.apk
+
+      - name: Zusammenfassung
+        if: always()
+        run: |
+          {
+            echo "## YouTube-Wächter"
+            echo ""
+            echo "- Eingebauter Extractor: \`${{ steps.ver.outputs.current }}\`, neueste Version: \`${{ steps.ver.outputs.latest }}\`"
+            echo "- Test mit eingebauter Version: **${{ steps.aktuell.outputs.status }}**"
+            if [ "${{ steps.ver.outputs.newer }}" = "true" ]; then
+              echo "- Test mit neuer Version: **${{ steps.neu.outputs.status }}**"
+            fi
+            if [ "${{ steps.publish.outputs.published }}" = "true" ]; then
+              echo "- Veröffentlicht: Version **${{ steps.bump.outputs.name }}**"
+            elif [ "${{ steps.sign.outputs.signed }}" = "false" ]; then
+              echo "- Gebaut, aber **nicht veröffentlicht**: kein Signierschlüssel hinterlegt (Secrets NOVA_KEYSTORE_B64 und NOVA_KEYSTORE_PASSWORD)."
+            fi
+            echo ""
+            echo "Bedeutung: ok = alles geht; blocked = YouTube sperrt den Test-Server (sagt nichts über die App);"
+            echo "denied = Infos kommen, Streams werden abgelehnt; broken = YouTube hat etwas geändert."
+            echo ""
+            echo '```'
+            cat bericht-aktuell.txt 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Alarm
+        if: steps.plan.outputs.alarm != ''
+        run: |
+          echo "::error::${{ steps.plan.outputs.alarm }}"
+          exit 1

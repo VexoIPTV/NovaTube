@@ -10,3 +10,6 @@
 .cxx/
 *.apk
 *.aab
+tools/waechter/.gradle/
+tools/waechter/build/
+tools/waechter/waechter-report.txt

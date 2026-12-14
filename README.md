@@ -3,7 +3,7 @@
 YouTube-Client nur für **Android TV** (Kotlin, Jetpack Compose, Media3/ExoPlayer, NewPipeExtractor).
 Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
 
-> **Stand (1.2.1):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
+> **Stand (1.2.2):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
 > (Hintergrund-Wiedergabe, automatische Bildrate, Handy-Fernbedienung, Auto-Update, DeArrow-Bilder).
 > Rechne mit Fehlerbehebung nach den ersten Tests auf dem Gerät.
 
@@ -32,6 +32,15 @@ Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
   lädt die APK und startet die Installation)
 - **Einstellungen:** Auflösung, Videoformat, SponsorBlock-Kategorien, Autoplay, Untertitel, Dislike-Zahlen, Shorts,
   DeArrow, Hintergrund-Wiedergabe, Bildrate, Fernbedienung, Update, Backup
+
+## Selbstreparatur
+
+- **YouTube-Wächter** (`.github/workflows/waechter.yml`): läuft täglich auf GitHub. Er testet mit dem eingebauten Extractor, ob YouTube
+  noch Videoinfos, Suche und Stream-Daten liefert, und sucht nach einer neueren NewPipeExtractor-Version. Gibt es eine (und besteht sie den Test
+  oder wird nur vom Test-Server ausgesperrt), baut er die App neu, signiert sie mit dem festen Schlüssel und veröffentlicht sie.
+  Dafür müssen die Secrets `NOVA_KEYSTORE_B64` und `NOVA_KEYSTORE_PASSWORD` im Repository hinterlegt sein; ohne sie wird nur gebaut und gemeldet.
+- **In der App:** Meldet der Player einen Fehler, sucht VexoTube selbst nach einem Update und bietet es gleich an.
+- Grenzen: Ändert YouTube etwas, das der Extractor noch nicht kann, hilft kein Wächter, bis die Entwickler von NewPipe nachziehen.
 
 ## Fernbedienung im Player
 

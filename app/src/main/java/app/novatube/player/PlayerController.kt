@@ -1,5 +1,6 @@
 package app.novatube.player
 
+import kotlinx.coroutines.delay
 import app.novatube.data.CrashLog
 import android.content.Context
 import android.net.Uri
@@ -182,7 +183,74 @@ class PlayerController(context: Context) {
     private var firstFrameMs = -1L
     private var waitingForFirstFrame = false
 
+    // ---------- Automatische Qualität ----------
+
+    private var userPickedQuality = false
+    private var ceiling: QualityOption? = null
+    private val stalls = ArrayList<Long>()
+    private var stallStart = 0L
+    private var seekAt = 0L
+    private var hasPlayed = false
+    private var lastQualityChange = 0L
+    private var upgradedAt = 0L
+    private var upgradeBlocked = false
+
+    /** Merkt sich für die nächsten Videos, bei welcher Höhe das Netz noch mitmacht (gilt etwa 15 Minuten). */
+    private object Session {
+        @Volatile var capHeight = Int.MAX_VALUE
+        @Volatile var capUntil = 0L
+    }
+
+    private fun noteStall(now: Long) {
+        stalls.add(now)
+        stalls.removeAll { now - it > 60_000L }
+        if (stalls.size >= 2) downgrade(now)
+    }
+
+    private fun downgrade(now: Long) {
+        val p = plan ?: return
+        val current = quality ?: return
+        if (!Store.autoQuality || userPickedQuality || isLive || p.isLive) return
+        if (now - lastQualityChange < 15_000L) return
+        val next = p.qualities.getOrNull(p.qualities.indexOf(current) + 1) ?: return
+        if (next.height < 240) return
+        // Gleich nach einem Hochschalten wieder Ruckler: das Netz schafft die höhere Stufe nicht.
+        if (upgradedAt > 0L && now - upgradedAt < 90_000L) upgradeBlocked = true
+        Session.capHeight = next.height
+        Session.capUntil = System.currentTimeMillis() + 15 * 60_000L
+        switchQuality(next)
+        showNotice("Schwache Verbindung: Qualität auf ${next.label} gesenkt", 4_000L)
+        log("Automatisch gesenkt auf ${next.label}")
+    }
+
+    private fun maybeUpgrade() {
+        val p = plan ?: return
+        val current = quality ?: return
+        if (!Store.autoQuality || userPickedQuality || upgradeBlocked || isLive || p.isLive) return
+        if (!hasPlayed || !isPlaying || stallStart != 0L) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastQualityChange < 150_000L) return
+        if (stalls.any { now - it < 150_000L }) return
+        val index = p.qualities.indexOf(current)
+        val limit = ceiling?.let { p.qualities.indexOf(it) } ?: return
+        if (index <= limit || index <= 0) return
+        val up = p.qualities[index - 1]
+        upgradedAt = now
+        Session.capHeight = up.height
+        switchQuality(up)
+        showNotice("Verbindung stabil: Qualität auf ${up.label} erhöht", 4_000L)
+        log("Automatisch erhöht auf ${up.label}")
+    }
+
     private val listener = object : Player.Listener {
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) seekAt = SystemClock.elapsedRealtime()
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             this@PlayerController.isPlaying = isPlaying
         }
@@ -194,7 +262,27 @@ class PlayerController(context: Context) {
         override fun onPlaybackStateChanged(playbackState: Int) {
             state = playbackState
             ended = playbackState == Player.STATE_ENDED
+            val now = SystemClock.elapsedRealtime()
+            if (playbackState == Player.STATE_BUFFERING) {
+                if (hasPlayed && player.playWhenReady && now - seekAt > 4_000L && stallStart == 0L) {
+                    stallStart = now
+                    val started = now
+                    scope.launch {
+                        delay(7_000L)
+                        // Hängt es immer noch, zählt das schon einmal doppelt.
+                        if (stallStart == started && state == Player.STATE_BUFFERING) {
+                            noteStall(SystemClock.elapsedRealtime())
+                            noteStall(SystemClock.elapsedRealtime())
+                        }
+                    }
+                }
+            } else if (stallStart != 0L) {
+                val length = now - stallStart
+                stallStart = 0L
+                if (length > 700L) noteStall(now)
+            }
             if (playbackState == Player.STATE_READY) {
+                hasPlayed = true
                 applyPendingSubtitle()
                 if (waitingForFirstFrame) {
                     waitingForFirstFrame = false
@@ -219,6 +307,13 @@ class PlayerController(context: Context) {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             .build()
+        // Alle 15 Sekunden prüfen, ob sich die Qualität nach stabiler Wiedergabe wieder anheben lässt.
+        scope.launch {
+            while (true) {
+                delay(15_000L)
+                maybeUpgrade()
+            }
+        }
     }
 
     private fun seconds(ms: Long): String = String.format(Locale.US, "%.1f s", ms / 1000.0)
@@ -289,7 +384,9 @@ class PlayerController(context: Context) {
             .map { Chapter(it.startTimeSeconds * 1000L, it.title.orEmpty()) }
             .sortedBy { it.startMs }
 
-        val preferred = Streams.pickQuality(p, Store.maxHeight)
+        val cap = if (Store.autoQuality && System.currentTimeMillis() < Session.capUntil) Session.capHeight else Int.MAX_VALUE
+        val preferred = Streams.pickQuality(p, minOf(Store.maxHeight, cap))
+        ceiling = Streams.pickQuality(p, Store.maxHeight)
 
         // Schnelltest: welche Anfrage-Art nimmt YouTube für diesen Stream an?
         phase = "Verbindung zu YouTube prüfen …"
@@ -549,12 +646,22 @@ class PlayerController(context: Context) {
     // ---------- Bedienung ----------
 
     fun selectQuality(option: QualityOption) {
+        userPickedQuality = true
+        switchQuality(option)
+    }
+
+    private fun switchQuality(option: QualityOption) {
         val p = plan ?: return
         val position = player.currentPosition
         attempts = buildAttempts(p, option)
         attemptIndex = 0
         waitingForFirstFrame = true
         loadStartedAt = SystemClock.elapsedRealtime()
+        lastQualityChange = loadStartedAt
+        seekAt = loadStartedAt
+        hasPlayed = false
+        stalls.clear()
+        stallStart = 0L
         startAttempt(position)
     }
 

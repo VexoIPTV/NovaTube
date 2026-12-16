@@ -202,6 +202,13 @@ fun SubsScreen(
                             )
                         }
                     }
+                    if (group != null && channelsShown.isEmpty()) {
+                        Text(
+                            "Diese Gruppe ist noch leer. Einen Kanal mit OK lange drücken und der Gruppe zuordnen.",
+                            style = Type.body,
+                            color = Pal.TextDim,
+                        )
+                    }
                     Spacer(Modifier.height(14.dp))
                     Text("Neueste Videos", style = Type.rowTitle, color = Pal.Text)
                 }
@@ -438,6 +445,14 @@ fun SettingsScreen() {
                 subtitle = "Versteckt Shorts in Suche, Kanälen und Vorschlägen.",
                 value = if (Store.hideShorts) "An" else "Aus",
                 onClick = { Store.setHideShorts(!Store.hideShorts) },
+            )
+        }
+        item {
+            SettingRow(
+                title = "Automatische Qualität",
+                subtitle = "Ruckelt ein Video wegen langsamem Netz, wird die Auflösung selbst gesenkt und später vorsichtig wieder angehoben. Eine Qualität, die du im Player wählst, bleibt unverändert.",
+                value = if (Store.autoQuality) "An" else "Aus",
+                onClick = { Store.setAutoQuality(!Store.autoQuality) },
             )
         }
         item {

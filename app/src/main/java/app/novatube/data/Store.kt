@@ -103,6 +103,7 @@ object Store {
     private val aspectPref = IntPref("aspectMode", 0)
     private val watchedModePref = IntPref("watchedMode", 0)
     private val watchNextPref = BoolPref("watchNext", true)
+    private val autoQualityPref = BoolPref("autoQuality", true)
     private val remotePref = BoolPref("remoteEnabled", false, device = true)
     private val remotePinPref = StringPref("remotePin", "", device = true)
 
@@ -118,6 +119,13 @@ object Store {
 
     /** Gesehene Videos: 0 = abdunkeln und markieren, 1 = zusätzlich im Abo-Feed ausblenden, 2 = nicht markieren. */
     val watchedMode: Int get() = watchedModePref.value
+
+    /** Bei Rucklern durch langsames Netz die Auflösung selbst senken (und später vorsichtig wieder anheben). */
+    val autoQuality: Boolean get() = autoQualityPref.value
+
+    fun setAutoQuality(value: Boolean) {
+        autoQualityPref.value = value
+    }
 
     /** Angefangene Videos auf dem Startbildschirm von Android TV zeigen. */
     val watchNext: Boolean get() = watchNextPref.value

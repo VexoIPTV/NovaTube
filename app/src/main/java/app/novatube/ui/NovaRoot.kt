@@ -186,7 +186,10 @@ private fun NovaMain() {
                             onOpenVideo = { openVideo(it) },
                             onOpenChannel = { openChannel(it.url) },
                         )
-                        Tab.Playlists -> PlaylistsScreen(onOpenPlaylist = { openLocalPlaylist(it) })
+                        Tab.Playlists -> PlaylistsScreen(
+                            onOpenPlaylist = { openLocalPlaylist(it) },
+                            onPlayQueue = { list -> list.firstOrNull()?.let { openVideo(it, list) } },
+                        )
                         Tab.History -> HistoryScreen(onOpenVideo = { openVideo(it) })
                         Tab.Settings -> SettingsScreen()
                     }

@@ -1,5 +1,6 @@
 package app.novatube.ui
 
+import app.novatube.data.PlayQueue
 import androidx.compose.ui.unit.sp
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -406,6 +407,21 @@ fun VideoMenu(video: VideoItem, onDismiss: () -> Unit) {
                 },
                 autoFocus = true,
             )
+            val first = PlayQueue.items.firstOrNull()?.id == video.id
+            val queued = PlayQueue.contains(video.id)
+            DialogItem(
+                text = "Als Nächstes abspielen",
+                onClick = { PlayQueue.addNext(video) },
+                hint = if (first) "✓" else null,
+            )
+            DialogItem(
+                text = "Ans Ende der Warteschlange",
+                onClick = { PlayQueue.addLast(video) },
+                hint = if (queued && !first) "✓" else null,
+            )
+            if (queued) {
+                DialogItem(text = "Aus der Warteschlange entfernen", onClick = { PlayQueue.remove(video.id) })
+            }
             DialogItem(text = "Zu Playlist hinzufügen …", onClick = { choosingPlaylist = true })
             if (channelUrl != null) {
                 DialogItem(

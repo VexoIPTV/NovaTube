@@ -1,5 +1,6 @@
 package app.novatube.ui
 
+import app.novatube.data.PlayQueue
 import androidx.compose.foundation.lazy.LazyRow
 import app.novatube.data.CommentItem
 import org.schabi.newpipe.extractor.Page
@@ -110,7 +111,7 @@ import app.novatube.player.PlayerController
 import app.novatube.player.PlaybackPlan
 import kotlinx.coroutines.delay
 
-private enum class Panel { Quality, Speed, Subtitles, Related, More, Chapters, Sleep, Info, Playlists, Comments }
+private enum class Panel { Quality, Speed, Subtitles, Related, More, Chapters, Sleep, Info, Playlists, Comments, Queue }
 
 /** Geladene Kommentare zu einem Video; wird nur gefüllt, solange das Kommentar-Fenster offen ist. */
 private class CommentsState(private val url: String) {
@@ -296,10 +297,13 @@ fun WatchScreen(
     val related = remember(plan) {
         if (plan != null) YouTubeRepo.related(plan.info) else emptyList()
     }
+    LaunchedEffect(video.id) { PlayQueue.remove(video.id) }
     val queueIndex = remember(queue, video) { queue?.indexOfFirst { it.id == video.id } ?: -1 }
     val queueNext = if (queue != null && queueIndex >= 0) queue.getOrNull(queueIndex + 1) else null
     val queuePrevious = if (queue != null && queueIndex > 0) queue.getOrNull(queueIndex - 1) else null
-    val next = queueNext ?: if (queue != null && queueIndex >= 0) null else related.firstOrNull()
+    // Was der Nutzer sich vorgemerkt hat, kommt vor Playlist und Vorschlägen.
+    val userNext = PlayQueue.items.firstOrNull { it.id != video.id }
+    val next = userNext ?: queueNext ?: if (queue != null && queueIndex >= 0) null else related.firstOrNull()
     val showNext = ended && error == null && Store.autoplay && next != null && !cancelNext && plan?.isLive != true
 
     // ---------- Lebenszyklus ----------
@@ -1251,6 +1255,7 @@ private fun SidePanel(
         Panel.Sleep -> "Schlaf-Timer"
         Panel.Info -> "Statistik"
         Panel.Playlists -> "Zu Playlist hinzufügen"
+        Panel.Queue -> "Warteschlange"
         Panel.Comments -> "Kommentare" + if (comments.total > 0) " (" + Fmt.count(comments.total.toLong()) + ")" else ""
     }
 
@@ -1262,7 +1267,7 @@ private fun SidePanel(
             if (label == null) 0 else (plan?.subtitles?.indexOfFirst { it.label == label } ?: -1) + 1
         }
         Panel.Chapters -> controller.chapters.indexOf(controller.currentChapter).coerceAtLeast(0)
-        Panel.Sleep, Panel.Related, Panel.More, Panel.Info, Panel.Playlists, Panel.Comments -> 0
+        Panel.Sleep, Panel.Related, Panel.More, Panel.Info, Panel.Playlists, Panel.Comments, Panel.Queue -> 0
     }
 
     LaunchedEffect(kind) {
@@ -1399,10 +1404,47 @@ private fun SidePanel(
                             null,
                         )
                     }
+                    if (PlayQueue.items.isNotEmpty()) {
+                        item { PanelItem("Warteschlange (" + PlayQueue.items.size + ")", false, { onSwitch(Panel.Queue) }, null) }
+                    }
                     item { PanelItem("Kommentare", false, { onSwitch(Panel.Comments) }, null) }
                     item { PanelItem("Statistik und Ladeprotokoll", false, { onSwitch(Panel.Info) }, null) }
                     if (!channelUrl.isNullOrBlank()) {
                         item { PanelItem("Zum Kanal", false, { onOpenChannel(channelUrl) }, null) }
+                    }
+                }
+                Panel.Queue -> {
+                    item {
+                        PanelItem(
+                            "Warteschlange leeren",
+                            false,
+                            {
+                                PlayQueue.clear()
+                                onClose()
+                            },
+                            initial,
+                        )
+                    }
+                    if (PlayQueue.items.isEmpty()) {
+                        item {
+                            Text(
+                                "Die Warteschlange ist leer. Im Menü eines Videos (OK lange drücken) gibt es „Als Nächstes abspielen“.",
+                                style = Type.body,
+                                color = Pal.TextDim,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
+                    }
+                    itemsIndexed(PlayQueue.items.toList()) { _, item ->
+                        PanelItem(
+                            text = item.title,
+                            selected = false,
+                            onClick = {
+                                onClose()
+                                onOpenVideo(item)
+                            },
+                            focusRequester = null,
+                        )
                     }
                 }
                 Panel.Comments -> {

@@ -193,6 +193,7 @@ object Store {
 
     /** Wechselt das Profil: alle Daten und Einstellungen werden die des neuen Profils. */
     fun switchProfile(id: String) {
+        PlayQueue.clear()
         Profiles.select(id)
         prefs = appContext.getSharedPreferences(Profiles.fileFor(id), Context.MODE_PRIVATE)
         reloadAll()

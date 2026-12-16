@@ -1,5 +1,6 @@
 package app.novatube.remote
 
+import app.novatube.data.CrashLog
 import app.novatube.data.SubsEnrich
 import app.novatube.data.SubsImport
 import android.net.Uri
@@ -226,6 +227,10 @@ object RemoteServer {
                     val ok = onMain { Store.importJson(String(request.body, Charsets.UTF_8)) } ?: false
                     json(socket, "200 OK", JSONObject().put("ok", ok))
                 }
+                path == "/api/log" -> {
+                    val text = CrashLog.read().ifBlank { "Noch keine Einträge im Fehlerprotokoll." }
+                    respond(socket, "200 OK", "text/plain; charset=utf-8", text.toByteArray(Charsets.UTF_8))
+                }
                 path == "/api/import-subs" && request.method == "POST" -> {
                     val parsed = try {
                         SubsImport.parse(String(request.body, Charsets.UTF_8))
@@ -352,6 +357,7 @@ a{color:#8ab4ff}
 <div class="card"><div class="row"><a id="bk" href="#">Backup herunterladen</a></div>
 <div class="row" style="margin-top:10px"><small>Backup einspielen:</small></div>
 <div class="row"><input type="file" id="f" accept=".json,application/json"><button onclick="restore()">Einspielen</button></div></div>
+<div class="card"><div class="row"><a id="lg" href="#">Fehlerprotokoll öffnen</a></div></div>
 <div class="card"><div class="row"><b>Abos importieren</b></div>
 <div class="row"><small>Datei aus YouTube (Takeout: abos.csv), NewPipe, FreeTube oder eine OPML-Datei.</small></div>
 <div class="row"><input type="file" id="sf" accept=".csv,.json,.opml,.xml,.txt"><button onclick="importSubs()">Importieren</button></div></div>
@@ -379,6 +385,7 @@ function importSubs(){var f=document.getElementById('sf').files[0];if(!f){say('E
  var rd=new FileReader();rd.onload=function(){fetch(u('/api/import-subs'),{method:'POST',body:rd.result}).then(function(r){return r.json();})
  .then(function(o){say(o.ok?(o.added+' neue Kanäle hinzugefügt ('+o.found+' in der Datei, jetzt '+o.total+' Abos). Namen und Bilder laden im Hintergrund nach.'):(o.error||'Fehler'));});};rd.readAsText(f);}
 document.getElementById('bk').href=u('/api/backup');
+document.getElementById('lg').href=u('/api/log');
 document.getElementById('q').addEventListener('keydown',function(e){if(e.key==='Enter')openQ();});
 status();setInterval(status,3000);
 </script></body></html>"""

@@ -1,5 +1,6 @@
 package app.novatube.ui
 
+import app.novatube.data.CrashLog
 import androidx.compose.runtime.key
 import app.novatube.data.Profiles
 import androidx.compose.foundation.background
@@ -520,6 +521,18 @@ fun SettingsScreen() {
         }
         item {
             SettingRow(
+                title = "Fehlerprotokoll",
+                subtitle = if (CrashLog.exists) {
+                    CrashLog.sizeKb().toString() + " KB gespeichert. Am Handy lässt sich die ganze Datei öffnen (Handy-Fernbedienung)."
+                } else {
+                    "Noch nichts aufgezeichnet. Abstürze und Videos, die nicht abspielbar waren, landen hier."
+                },
+                value = if (CrashLog.exists) "Anzeigen" else "Leer",
+                onClick = { if (CrashLog.exists) dialog = "log" },
+            )
+        }
+        item {
+            SettingRow(
                 title = "Backup speichern",
                 subtitle = backupMessage ?: "Einstellungen, Abos, Verlauf und Playlists in eine Datei sichern (oder per Handy-Fernbedienung laden).",
                 value = "Speichern",
@@ -660,6 +673,17 @@ fun SettingsScreen() {
             )
         }
         "hidden" -> HiddenChannelsDialog(onDismiss = { dialog = null })
+        "log" -> NovaDialog("Fehlerprotokoll", onDismiss = { dialog = null }, width = 760.dp) {
+            DialogItem(text = "Schließen", onClick = { dialog = null }, autoFocus = true)
+            DialogItem(
+                text = "Protokoll löschen",
+                onClick = {
+                    CrashLog.clear()
+                    dialog = null
+                },
+            )
+            Text(CrashLog.tail(1600), style = Type.meta, color = Pal.TextDim)
+        }
         else -> Unit
     }
 }

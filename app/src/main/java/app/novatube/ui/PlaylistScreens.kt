@@ -1,5 +1,6 @@
 package app.novatube.ui
 
+import app.novatube.data.PlayQueue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,7 +66,7 @@ private suspend fun FocusRequester.tryFocus(delayMs: Long = 250) {
 // ======================= Übersicht aller eigenen Playlists =======================
 
 @Composable
-fun PlaylistsScreen(onOpenPlaylist: (String) -> Unit) {
+fun PlaylistsScreen(onOpenPlaylist: (String) -> Unit, onPlayQueue: (List<VideoItem>) -> Unit = {}) {
     val firstFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { firstFocus.tryFocus() }
 
@@ -95,6 +96,18 @@ fun PlaylistsScreen(onOpenPlaylist: (String) -> Unit) {
                         onOpenPlaylist(created.id)
                     },
                     modifier = Modifier.focusRequester(firstFocus),
+                )
+            }
+        }
+        if (PlayQueue.items.isNotEmpty()) {
+            item {
+                PlaylistCardView(
+                    title = "Warteschlange",
+                    subtitle = PlayQueue.items.size.toString() + (if (PlayQueue.items.size == 1) " Video" else " Videos") + " · OK spielt ab",
+                    thumbnail = PlayQueue.items.firstOrNull()?.thumbnail,
+                    count = PlayQueue.items.size.toLong(),
+                    onClick = { onPlayQueue(PlayQueue.items.toList()) },
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }

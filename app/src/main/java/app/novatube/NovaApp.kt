@@ -1,5 +1,6 @@
 package app.novatube
 
+import app.novatube.data.CrashLog
 import android.app.Application
 import app.novatube.data.NovaDownloader
 import app.novatube.data.Store
@@ -17,6 +18,7 @@ class NovaApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        CrashLog.install(this)
         Store.init(this)
 
         val locale = Locale.getDefault()

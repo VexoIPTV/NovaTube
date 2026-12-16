@@ -1,5 +1,6 @@
 package app.novatube.player
 
+import app.novatube.data.CrashLog
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
@@ -227,6 +228,12 @@ class PlayerController(context: Context) {
         diagnostics.add(line)
     }
 
+    /** Hält einen endgültigen Wiedergabefehler samt Ladeprotokoll im Fehlerprotokoll fest. */
+    private fun record(message: String) {
+        val id = video?.id ?: ""
+        CrashLog.note("Wiedergabe fehlgeschlagen ($id)", message + "\n" + diagnostics.joinToString("\n"))
+    }
+
     // ---------- Laden ----------
 
     /** Lädt das Video und startet die Wiedergabe. [fresh] holt die Stream-Adressen neu von YouTube. */
@@ -268,6 +275,7 @@ class PlayerController(context: Context) {
             loading = false
             error = YouTubeRepo.friendlyError(e)
             log("Videoinformationen fehlgeschlagen: ${e.javaClass.simpleName}")
+            record(e.javaClass.name + ": " + (e.message ?: "").take(300))
             return
         }
         if (token != loadToken) return
@@ -294,6 +302,7 @@ class PlayerController(context: Context) {
         if (attempts.isEmpty()) {
             loading = false
             error = "Für dieses Video gibt es keinen abspielbaren Stream."
+            record("Kein abspielbarer Stream")
             return
         }
 
@@ -492,6 +501,7 @@ class PlayerController(context: Context) {
         } else {
             loading = false
             error = describe(e)
+            record(e.errorCodeName + " " + (e.message ?: "").take(300))
         }
     }
 
@@ -502,6 +512,7 @@ class PlayerController(context: Context) {
         } else {
             loading = false
             error = "Das Video lässt sich nicht abspielen." + if (message.isNullOrBlank()) "" else " ($message)"
+            record(message ?: "ohne Angabe")
         }
     }
 

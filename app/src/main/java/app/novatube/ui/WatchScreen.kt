@@ -111,7 +111,7 @@ import app.novatube.player.PlayerController
 import app.novatube.player.PlaybackPlan
 import kotlinx.coroutines.delay
 
-private enum class Panel { Quality, Speed, Subtitles, Related, More, Chapters, Sleep, Info, Playlists, Comments, Queue }
+private enum class Panel { Quality, Speed, Subtitles, Related, More, Chapters, Sleep, Info, Playlists, Comments, Queue, Description }
 
 /** Geladene Kommentare zu einem Video; wird nur gefüllt, solange das Kommentar-Fenster offen ist. */
 private class CommentsState(private val url: String) {
@@ -1056,6 +1056,139 @@ private fun ControlsOverlay(
     }
 }
 
+/** Gemeinsamer Speicher für Vorschaubild-Seiten (Storyboards), damit nicht jede Zeile neu lädt. */
+private object FrameCache {
+    private val cache = object : android.util.LruCache<String, ImageBitmap>(8) {}
+
+    fun get(url: String): ImageBitmap? = cache.get(url)
+
+    suspend fun load(context: android.content.Context, url: String): ImageBitmap? {
+        cache.get(url)?.let { return it }
+        val request = ImageRequest.Builder(context).data(url).allowHardware(false).build()
+        val result = Coil.imageLoader(context).execute(request)
+        val bitmap = (result.drawable as? BitmapDrawable)?.bitmap?.asImageBitmap() ?: return null
+        cache.put(url, bitmap)
+        return bitmap
+    }
+}
+
+/** Ein Bild aus dem Vorschau-Raster des Videos an der Stelle [positionMs] (leer, solange es lädt). */
+@Composable
+private fun FrameThumb(frames: Frameset, positionMs: Long, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val bounds = remember(positionMs, frames) {
+        try {
+            frames.getFrameBoundsAt(positionMs)
+        } catch (e: Exception) {
+            null
+        }
+    }
+    val pageUrl = if (bounds != null && bounds.size >= 5) frames.urls.getOrNull(bounds[0]) else null
+    var image by remember(pageUrl) { mutableStateOf(pageUrl?.let { FrameCache.get(it) }) }
+    LaunchedEffect(pageUrl) {
+        if (pageUrl != null && image == null) image = FrameCache.load(context, pageUrl)
+    }
+    Canvas(modifier.background(Color.Black)) {
+        val picture = image
+        if (picture != null && bounds != null) {
+            drawImage(
+                picture,
+                srcOffset = IntOffset(bounds[1], bounds[2]),
+                srcSize = IntSize(bounds[3] - bounds[1], bounds[4] - bounds[2]),
+                dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+            )
+        }
+    }
+}
+
+/** Eine Zeile Beschreibungstext; fokussierbar, damit sich mit der Fernbedienung durch den Text blättern lässt. */
+@Composable
+private fun DescriptionRow(text: String) {
+    Focusable(
+        onClick = {},
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        focusedScale = 1.0f,
+    ) { focused ->
+        Text(
+            text,
+            style = Type.body,
+            color = Pal.Text,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(if (focused) Color(0x33FFFFFF) else Color(0x0DFFFFFF))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+    }
+}
+
+/** Kapitelzeile mit Vorschaubild, Zeit und Titel. */
+@Composable
+private fun ChapterRow(
+    chapter: Chapter,
+    frames: Frameset?,
+    current: Boolean,
+    onClick: () -> Unit,
+    focusRequester: FocusRequester?,
+) {
+    Focusable(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
+        shape = RoundedCornerShape(12.dp),
+        focusedScale = 1.02f,
+    ) { focused ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(if (focused) Color(0x40FFFFFF) else Color(0x14FFFFFF))
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (frames != null) {
+                val ratio = frames.frameWidth.toFloat() / frames.frameHeight.coerceAtLeast(1)
+                FrameThumb(
+                    frames,
+                    chapter.startMs + 1_000L,
+                    Modifier
+                        .width(128.dp)
+                        .aspectRatio(if (ratio > 0f) ratio else 16f / 9f)
+                        .clip(RoundedCornerShape(6.dp)),
+                )
+                Spacer(Modifier.width(12.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(Fmt.clock(chapter.startMs), style = Type.meta, color = Pal.AccentSoft)
+                Text(chapter.title, style = Type.button, color = Pal.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            if (current) CheckGlyph(Color.White)
+        }
+    }
+}
+
+/** Beschreibungstext als einfache Absätze (HTML wird entfernt). */
+private fun descriptionParagraphs(info: org.schabi.newpipe.extractor.stream.StreamInfo?): List<String> {
+    val description = info?.description ?: return emptyList()
+    val raw = description.content ?: return emptyList()
+    val text = if (description.type == org.schabi.newpipe.extractor.stream.Description.Type.HTML) {
+        androidx.core.text.HtmlCompat.fromHtml(raw, androidx.core.text.HtmlCompat.FROM_HTML_MODE_COMPACT).toString()
+    } else {
+        raw
+    }
+    val out = ArrayList<String>()
+    var total = 0
+    for (block in text.trim().split(Regex("\\n\\s*\\n"))) {
+        val clean = block.trim()
+        if (clean.isEmpty()) continue
+        val part = if (clean.length > 700) clean.take(700) + " …" else clean
+        out.add(part)
+        total += part.length
+        if (total > 7_000) break
+    }
+    return out
+}
+
 /** Kleines Vorschaubild über der Suchleiste, solange gespult wird. */
 @Composable
 private fun SeekPreview(
@@ -1256,6 +1389,7 @@ private fun SidePanel(
         Panel.Info -> "Statistik"
         Panel.Playlists -> "Zu Playlist hinzufügen"
         Panel.Queue -> "Warteschlange"
+        Panel.Description -> "Beschreibung"
         Panel.Comments -> "Kommentare" + if (comments.total > 0) " (" + Fmt.count(comments.total.toLong()) + ")" else ""
     }
 
@@ -1267,7 +1401,7 @@ private fun SidePanel(
             if (label == null) 0 else (plan?.subtitles?.indexOfFirst { it.label == label } ?: -1) + 1
         }
         Panel.Chapters -> controller.chapters.indexOf(controller.currentChapter).coerceAtLeast(0)
-        Panel.Sleep, Panel.Related, Panel.More, Panel.Info, Panel.Playlists, Panel.Comments, Panel.Queue -> 0
+        Panel.Sleep, Panel.Related, Panel.More, Panel.Info, Panel.Playlists, Panel.Comments, Panel.Queue, Panel.Description -> 0
     }
 
     LaunchedEffect(kind) {
@@ -1278,7 +1412,7 @@ private fun SidePanel(
     Column(
         Modifier
             .fillMaxHeight()
-            .width(if (kind == Panel.Comments) 560.dp else 380.dp)
+            .width(if (kind == Panel.Comments || kind == Panel.Description) 560.dp else if (kind == Panel.Chapters) 500.dp else 380.dp)
             .background(Brush.horizontalGradient(listOf(Color(0xB30F0F0F), Color(0xF50F0F0F))))
             .padding(start = 28.dp, end = 28.dp, top = 40.dp),
     ) {
@@ -1365,6 +1499,7 @@ private fun SidePanel(
                     if (hasChapters) {
                         item { PanelItem("Kapitel", false, { onSwitch(Panel.Chapters) }, initial) }
                     }
+                    item { PanelItem("Beschreibung", false, { onSwitch(Panel.Description) }, if (hasChapters) null else initial) }
                     val saved = video.copy(id = video.id.ifBlank { YouTubeRepo.videoIdOf(video.url) })
                     item {
                         val inLater = Store.inPlaylist(Store.LATER_ID, saved.id)
@@ -1375,7 +1510,7 @@ private fun SidePanel(
                                 val added = Store.togglePlaylistVideo(Store.LATER_ID, saved)
                                 controller.announce(if (added) "Zu „Später ansehen“ hinzugefügt" else "Aus „Später ansehen“ entfernt")
                             },
-                            if (hasChapters) null else initial,
+                            null,
                         )
                     }
                     item { PanelItem("Zu Playlist hinzufügen …", false, { onSwitch(Panel.Playlists) }, null) }
@@ -1412,6 +1547,28 @@ private fun SidePanel(
                     if (!channelUrl.isNullOrBlank()) {
                         item { PanelItem("Zum Kanal", false, { onOpenChannel(channelUrl) }, null) }
                     }
+                }
+                Panel.Description -> {
+                    item { PanelItem("Schließen", false, onClose, initial) }
+                    val meta = voteLine(controller, plan)
+                    val facts = buildList {
+                        plan?.info?.uploaderName?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        plan?.info?.textualUploadDate?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        if (meta.isNotEmpty()) add(meta)
+                    }
+                    if (facts.isNotEmpty()) item { DescriptionRow(facts.joinToString("\n")) }
+                    val paragraphs = descriptionParagraphs(plan?.info)
+                    if (paragraphs.isEmpty()) {
+                        item {
+                            Text(
+                                "Zu diesem Video gibt es keine Beschreibung.",
+                                style = Type.body,
+                                color = Pal.TextDim,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
+                    }
+                    itemsIndexed(paragraphs) { _, text -> DescriptionRow(text) }
                 }
                 Panel.Queue -> {
                     item {
@@ -1537,9 +1694,10 @@ private fun SidePanel(
                 Panel.Chapters -> {
                     val current = controller.currentChapter
                     itemsIndexed(controller.chapters) { index, chapter ->
-                        PanelItem(
-                            text = Fmt.clock(chapter.startMs) + "  " + chapter.title,
-                            selected = chapter == current,
+                        ChapterRow(
+                            chapter = chapter,
+                            frames = plan?.previews,
+                            current = chapter == current,
                             onClick = {
                                 controller.seekTo(chapter.startMs)
                                 onClose()

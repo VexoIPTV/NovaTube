@@ -147,6 +147,7 @@ fun ChannelCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onFocusChange: (Boolean) -> Unit = {},
+    onLongClick: (() -> Unit)? = null,
 ) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Focusable(
@@ -154,6 +155,7 @@ fun ChannelCard(
             modifier = Modifier.size(104.dp),
             shape = CircleShape,
             onFocusChange = onFocusChange,
+            onLongClick = onLongClick,
         ) { _ ->
             Thumb(channel.avatar, Modifier.fillMaxSize())
         }

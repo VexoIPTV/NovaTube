@@ -60,6 +60,9 @@ class SubsViewModel : ViewModel() {
     var loading by mutableStateOf(false)
     private var loadedFor: List<String> = emptyList()
 
+    /** Gewählte Kanal-Gruppe (null = alle Abos). */
+    var groupId by mutableStateOf<String?>(null)
+
     /** Zeitpunkt des letzten Besuchs: Videos, die danach erschienen sind, bekommen „NEU“. */
     val seenAt: Long = Store.subsSeen.takeIf { it > 0L } ?: (System.currentTimeMillis() - 2L * 24 * 3600 * 1000)
     private var marked = false
@@ -103,7 +106,16 @@ fun SubsScreen(
 ) {
     val subs = Store.subs
     val firstFocus = remember { FocusRequester() }
-    val feedShown = if (Store.watchedMode == 1) vm.feed.filter { !Store.isWatched(it.id) } else vm.feed.toList()
+    val group = Store.groups.firstOrNull { it.id == vm.groupId }
+    val groupUrls = group?.urls?.toHashSet()
+    val channelsShown = if (groupUrls == null) subs.toList() else subs.filter { it.url in groupUrls }
+    val feedShown = vm.feed
+        .filter { groupUrls == null || (it.channelUrl != null && it.channelUrl in groupUrls) }
+        .filter { Store.watchedMode != 1 || !Store.isWatched(it.id) }
+    var channelMenu by remember { mutableStateOf<ChannelItem?>(null) }
+    var groupMenu by remember { mutableStateOf<Store.SubGroup?>(null) }
+    var newGroupFor by remember { mutableStateOf<String?>(null) }
+    var renameGroup by remember { mutableStateOf<Store.SubGroup?>(null) }
 
     LaunchedEffect(subs.size) {
         vm.refresh()
@@ -118,6 +130,20 @@ fun SubsScreen(
             }
         }
     }
+
+    GroupDialogs(
+        channelMenu = channelMenu,
+        onChannelMenuDismiss = { channelMenu = null },
+        groupMenu = groupMenu,
+        onGroupMenuDismiss = { groupMenu = null },
+        newGroupFor = newGroupFor,
+        onNewGroupDismiss = { newGroupFor = null },
+        onNewGroupFor = { newGroupFor = it },
+        renameGroup = renameGroup,
+        onRenameDismiss = { renameGroup = null },
+        onRename = { renameGroup = it },
+        onGroupDeleted = { id -> if (vm.groupId == id) vm.groupId = null },
+    )
 
     if (subs.isEmpty()) {
         EmptyHint(
@@ -137,17 +163,37 @@ fun SubsScreen(
                     Text("Deine Kanäle", style = Type.screenTitle, color = Pal.Text)
                     Spacer(Modifier.height(10.dp))
                     LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                    ) {
+                        item {
+                            NovaButton(text = "Alle", primary = group == null, onClick = { vm.groupId = null })
+                        }
+                        items(Store.groups.toList(), key = { it.id }) { g ->
+                            NovaButton(
+                                text = g.name,
+                                primary = group?.id == g.id,
+                                onClick = { vm.groupId = g.id },
+                                onLongClick = { groupMenu = g },
+                            )
+                        }
+                        item {
+                            NovaButton(text = "+ Gruppe", onClick = { newGroupFor = "" })
+                        }
+                    }
+                    LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(18.dp),
                         contentPadding = PaddingValues(vertical = 12.dp),
                     ) {
-                        items(subs.toList(), key = { it.url }) { channel ->
+                        items(channelsShown, key = { it.url }) { channel ->
                             ChannelCard(
                                 channel = channel,
                                 onClick = { onOpenChannel(channel) },
+                                onLongClick = { channelMenu = channel },
                                 modifier = Modifier
                                     .padding(horizontal = 4.dp)
                                     .then(
-                                        if (channel.url == subs.first().url) {
+                                        if (channel.url == channelsShown.first().url) {
                                             Modifier.focusRequester(firstFocus)
                                         } else {
                                             Modifier
@@ -181,6 +227,99 @@ fun SubsScreen(
                 )
             }
         }
+    }
+}
+
+/** Fenster rund um Kanal-Gruppen (Zuordnen, Anlegen, Umbenennen, Löschen). */
+@Composable
+private fun GroupDialogs(
+    channelMenu: ChannelItem?,
+    onChannelMenuDismiss: () -> Unit,
+    groupMenu: Store.SubGroup?,
+    onGroupMenuDismiss: () -> Unit,
+    newGroupFor: String?,
+    onNewGroupDismiss: () -> Unit,
+    onNewGroupFor: (String?) -> Unit,
+    renameGroup: Store.SubGroup?,
+    onRenameDismiss: () -> Unit,
+    onRename: (Store.SubGroup?) -> Unit,
+    onGroupDeleted: (String) -> Unit,
+) {
+    if (channelMenu != null) {
+        NovaDialog(channelMenu.name.ifBlank { "Kanal" }, onChannelMenuDismiss) {
+            var first = true
+            for (g in Store.groups.toList()) {
+                DialogItem(
+                    text = g.name,
+                    onClick = { Store.toggleInGroup(g.id, channelMenu.url) },
+                    hint = if (Store.inGroup(g.id, channelMenu.url)) "✓" else null,
+                    autoFocus = first,
+                )
+                first = false
+            }
+            DialogItem(
+                text = "Neue Gruppe …",
+                onClick = {
+                    onChannelMenuDismiss()
+                    onNewGroupFor(channelMenu.url)
+                },
+                autoFocus = first,
+            )
+            DialogItem(
+                text = "Abo beenden",
+                onClick = {
+                    Store.toggleSubscription(channelMenu)
+                    onChannelMenuDismiss()
+                },
+            )
+            DialogItem(text = "Fertig", onClick = onChannelMenuDismiss)
+        }
+    }
+    if (groupMenu != null) {
+        NovaDialog("Gruppe „" + groupMenu.name + "“", onGroupMenuDismiss) {
+            DialogItem(
+                text = "Umbenennen",
+                onClick = {
+                    onGroupMenuDismiss()
+                    onRename(groupMenu)
+                },
+                autoFocus = true,
+            )
+            DialogItem(
+                text = "Gruppe löschen (die Kanäle bleiben abonniert)",
+                onClick = {
+                    Store.deleteGroup(groupMenu.id)
+                    onGroupDeleted(groupMenu.id)
+                    onGroupMenuDismiss()
+                },
+            )
+            DialogItem(text = "Schließen", onClick = onGroupMenuDismiss)
+        }
+    }
+    if (newGroupFor != null) {
+        TextEntryDialog(
+            title = "Neue Gruppe",
+            initial = "",
+            placeholder = "Name, z. B. Musik",
+            onDone = { name ->
+                val created = Store.createGroup(name)
+                if (newGroupFor.isNotEmpty()) Store.toggleInGroup(created.id, newGroupFor)
+                onNewGroupDismiss()
+            },
+            onDismiss = onNewGroupDismiss,
+        )
+    }
+    if (renameGroup != null) {
+        TextEntryDialog(
+            title = "Gruppe umbenennen",
+            initial = renameGroup.name,
+            placeholder = "Name",
+            onDone = { name ->
+                Store.renameGroup(renameGroup.id, name)
+                onRenameDismiss()
+            },
+            onDismiss = onRenameDismiss,
+        )
     }
 }
 

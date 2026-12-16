@@ -189,6 +189,8 @@ object Store {
         ensureLaterPlaylist()
         hidden.clear()
         hidden.addAll(readHidden())
+        groups.clear()
+        groups.addAll(readGroups())
     }
 
     /** Wechselt das Profil: alle Daten und Einstellungen werden die des neuen Profils. */
@@ -475,6 +477,74 @@ object Store {
 
     fun markSubsSeen() {
         prefs.edit().putLong("subsSeen", System.currentTimeMillis()).apply()
+    }
+
+    // ---------- Kanal-Gruppen ----------
+
+    data class SubGroup(val id: String, val name: String, val urls: List<String>)
+
+    val groups = mutableStateListOf<SubGroup>()
+
+    fun createGroup(name: String): SubGroup {
+        val group = SubGroup("g" + System.currentTimeMillis(), name.trim().ifBlank { "Gruppe" }.take(24), emptyList())
+        groups.add(group)
+        persistGroups()
+        return group
+    }
+
+    fun renameGroup(id: String, name: String) {
+        val i = groups.indexOfFirst { it.id == id }
+        val clean = name.trim().take(24)
+        if (i < 0 || clean.isEmpty()) return
+        groups[i] = groups[i].copy(name = clean)
+        persistGroups()
+    }
+
+    fun deleteGroup(id: String) {
+        if (groups.removeAll { it.id == id }) persistGroups()
+    }
+
+    fun inGroup(id: String, channelUrl: String): Boolean =
+        groups.firstOrNull { it.id == id }?.urls?.contains(channelUrl) == true
+
+    /** Nimmt einen Kanal in die Gruppe auf oder wieder heraus. Liefert true, wenn er danach drin ist. */
+    fun toggleInGroup(id: String, channelUrl: String): Boolean {
+        val i = groups.indexOfFirst { it.id == id }
+        if (i < 0) return false
+        val old = groups[i]
+        val inside = old.urls.contains(channelUrl)
+        groups[i] = old.copy(urls = if (inside) old.urls - channelUrl else old.urls + channelUrl)
+        persistGroups()
+        return !inside
+    }
+
+    private fun persistGroups() {
+        val arr = JSONArray()
+        groups.forEach { g ->
+            val o = JSONObject()
+            o.put("id", g.id)
+            o.put("name", g.name)
+            val urls = JSONArray()
+            g.urls.forEach { urls.put(it) }
+            o.put("urls", urls)
+            arr.put(o)
+        }
+        prefs.edit().putString("groups", arr.toString()).apply()
+    }
+
+    private fun readGroups(): List<SubGroup> = try {
+        val arr = JSONArray(prefs.getString("groups", "[]") ?: "[]")
+        (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            val urls = o.optJSONArray("urls")
+            SubGroup(
+                o.getString("id"),
+                o.optString("name", "Gruppe"),
+                if (urls == null) emptyList() else (0 until urls.length()).map { i -> urls.getString(i) },
+            )
+        }
+    } catch (e: Exception) {
+        emptyList()
     }
 
     // ---------- Ausgeblendete Kanäle ----------

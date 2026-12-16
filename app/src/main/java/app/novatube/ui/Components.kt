@@ -152,6 +152,7 @@ fun NovaButton(
     primary: Boolean = false,
     leading: (@Composable (Color) -> Unit)? = null,
     onFocusChange: (Boolean) -> Unit = {},
+    onLongClick: (() -> Unit)? = null,
 ) {
     Focusable(
         onClick = onClick,
@@ -160,6 +161,7 @@ fun NovaButton(
         focusedScale = 1.05f,
         ring = false,
         onFocusChange = onFocusChange,
+        onLongClick = onLongClick,
     ) { focused ->
         val bg by animateColorAsState(
             when {

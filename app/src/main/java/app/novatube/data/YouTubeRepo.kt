@@ -362,7 +362,7 @@ object YouTubeRepo {
             .sortedByDescending { it.publishedMs }
             .filter { shown(it.video) }
             .distinctBy { it.video.id }
-            .take(150)
+            .take(300)
         sorted.forEach { publishedAtMap[it.video.id] = it.publishedMs }
         sorted.map { it.video }
     }

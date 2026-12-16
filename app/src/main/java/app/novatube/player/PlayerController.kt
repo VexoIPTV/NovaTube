@@ -76,6 +76,11 @@ class PlayerController(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val loadPolicy = YoutubeDataSource.FastFailPolicy()
 
+    private val audioAttributes = AudioAttributes.Builder()
+        .setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+        .build()
+
     val player: ExoPlayer = ExoPlayer.Builder(context)
         .setRenderersFactory(DefaultRenderersFactory(context).setEnableDecoderFallback(true))
         .setLoadControl(
@@ -84,13 +89,7 @@ class PlayerController(context: Context) {
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build(),
         )
-        .setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(C.USAGE_MEDIA)
-                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                .build(),
-            true,
-        )
+        .setAudioAttributes(audioAttributes, true)
         .setHandleAudioBecomingNoisy(true)
         .build()
 
@@ -173,6 +172,18 @@ class PlayerController(context: Context) {
     private val skipped = HashSet<Long>()
     private var noticeUntil = 0L
     private var released = false
+
+    /**
+     * Wahr, bis das Video zum ersten Mal wirklich läuft. Pausiert das System in dieser Zeit von sich aus
+     * (Audiofokus, HDMI-Wechsel, kurzes Stoppen der Oberfläche), startet die App die Wiedergabe selbst neu,
+     * damit niemand erst OK drücken muss.
+     */
+    private var startGuard = false
+    private var guardUntil = 0L
+    private var startRetries = 0
+    private var focusDisabled = false
+    val startPending: Boolean get() = startGuard
+
     private var loadToken = 0
     private var knownModes: List<YoutubeDataSource.Mode> = emptyList()
 
@@ -253,10 +264,48 @@ class PlayerController(context: Context) {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             this@PlayerController.isPlaying = isPlaying
+            if (isPlaying && startGuard) {
+                startGuard = false
+                startRetries = 0
+                // Kurz nach dem Start gilt der Schutz noch weiter (z. B. wenn der Ton danach umschaltet).
+                guardUntil = SystemClock.elapsedRealtime() + 6_000L
+            }
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             wantsPlay = playWhenReady
+            if (playWhenReady || released || inBackground) return
+            if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) return
+            val now = SystemClock.elapsedRealtime()
+            if (!startGuard && now >= guardUntil) return
+            val why = when (reason) {
+                Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> "Audiofokus verloren"
+                Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> "Tonausgang gewechselt"
+                Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE -> "Fremdsteuerung"
+                else -> "Grund $reason"
+            }
+            if (startRetries >= 3) {
+                if (startRetries == 3) {
+                    startRetries += 1
+                    log("Start wiederholt unterbrochen ($why), gebe auf")
+                    CrashLog.note("Video startet nicht von selbst (${video?.id ?: ""})", diagnostics.joinToString("\n"))
+                }
+                return
+            }
+            startRetries += 1
+            log("Start unterbrochen ($why), starte erneut ($startRetries)")
+            val loseFocus = reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS && startRetries >= 2
+            scope.launch {
+                delay(250L)
+                if (released) return@launch
+                // Verweigert der Fernseher den Audiofokus, spielen wir eben ohne ihn.
+                if (loseFocus && !focusDisabled) {
+                    focusDisabled = true
+                    player.setAudioAttributes(audioAttributes, false)
+                    log("Audiofokus abgeschaltet")
+                }
+                if (!player.playWhenReady) player.playWhenReady = true
+            }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -565,7 +614,7 @@ class PlayerController(context: Context) {
         return list
     }
 
-    private fun startAttempt(startMs: Long) {
+    private fun startAttempt(startMs: Long, play: Boolean = true) {
         if (released) return
         val attempt = attempts.getOrNull(attemptIndex) ?: return
         quality = attempt.quality
@@ -582,7 +631,9 @@ class PlayerController(context: Context) {
                 player.setMediaSource(source, startMs.coerceAtLeast(0L))
             }
             player.prepare()
-            player.playWhenReady = true
+            player.playWhenReady = play
+            startGuard = play
+            if (play) startRetries = 0
         } catch (e: Exception) {
             log("Aufbau fehlgeschlagen: ${e.javaClass.simpleName} ${e.message.orEmpty().take(80)}")
             advanceOrFail(startMs, e.message)
@@ -662,7 +713,8 @@ class PlayerController(context: Context) {
         hasPlayed = false
         stalls.clear()
         stallStart = 0L
-        startAttempt(position)
+        // Eine bewusst angehaltene Wiedergabe bleibt beim Qualitätswechsel angehalten.
+        startAttempt(position, play = player.playWhenReady)
     }
 
     fun changeSpeed(value: Float) {

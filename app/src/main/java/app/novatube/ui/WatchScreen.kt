@@ -310,8 +310,10 @@ fun WatchScreen(
 
     DisposableEffect(Unit) {
         val owner = context as? LifecycleOwner
+        var resumeAfterStop = false
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
+                resumeAfterStop = controller.startPending
                 controller.saveProgress()
                 if (Store.backgroundPlay && controller.isPlaying) {
                     controller.setInBackground(true)
@@ -320,6 +322,11 @@ fun WatchScreen(
                 }
             } else if (event == Lifecycle.Event.ON_START) {
                 controller.setInBackground(false)
+                // Wurde die Oberfläche beim Start nur kurz gestoppt, läuft das Video einfach weiter.
+                if (resumeAfterStop) {
+                    resumeAfterStop = false
+                    controller.play()
+                }
             }
         }
         owner?.lifecycle?.addObserver(observer)

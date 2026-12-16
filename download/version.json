@@ -1,5 +1,5 @@
 {
-  "versionCode": 12,
-  "versionName": "1.5.1",
-  "notes": "Flüssigere Steuerung: leichtere Fokus-Effekte, gleichmäßiges Halten der Pfeiltasten, Zurück schließt zuerst die Reihe Ähnliche Videos"
+  "versionCode": 13,
+  "versionName": "1.5.2",
+  "notes": "Video startet von selbst, auch wenn der Fernseher den Start kurz unterbricht (Audiofokus, Tonwechsel)"
 }

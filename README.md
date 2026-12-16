@@ -3,8 +3,8 @@
 YouTube-Client nur für **Android TV** (Kotlin, Jetpack Compose, Media3/ExoPlayer, NewPipeExtractor).
 Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
 
-> **Stand (1.3.0):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
-> (Menü bei langem OK, Profile und PIN, Kommentare, Abo-Import, Hintergrund-Wiedergabe, automatische Bildrate,
+> **Stand (1.3.1):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
+> (Weiterschauen auf dem Startbildschirm, Menü bei langem OK, Profile und PIN, Kommentare, Abo-Import, Hintergrund-Wiedergabe, automatische Bildrate,
 > Handy-Fernbedienung, Auto-Update, DeArrow-Bilder).
 > Rechne mit Fehlerbehebung nach den ersten Tests auf dem Gerät.
 
@@ -18,6 +18,10 @@ Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
   oder OPML über die Handy-Seite
 - **Menü zu jedem Video** (OK lange drücken oder Menütaste): Später ansehen, Zu Playlist, Zum Kanal, Kanal ausblenden,
   Aus dem Verlauf entfernen
+- **Gesehen:** gesehene Videos erscheinen abgedunkelt mit „GESEHEN“ (oder werden im Abo-Feed ausgeblendet); im Menü eines
+  Videos von Hand setzbar
+- **Weiterschauen auf dem Startbildschirm** von Android TV (angefangene Videos, Klick setzt fort; nicht auf Fire TV,
+  auf Google TV je nach Gerät)
 - **Kommentare** im Player (Menü „Mehr“), mit Nachladen
 - **Profile** (bis zu 5, je mit eigenen Abos, Verlauf, Playlists und Einstellungen) mit optionaler **PIN** –
   ein Zugangsschutz, kein Jugendschutz: Inhalte werden nicht gefiltert

@@ -3,8 +3,8 @@
 YouTube-Client nur für **Android TV** (Kotlin, Jetpack Compose, Media3/ExoPlayer, NewPipeExtractor).
 Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
 
-> **Stand (1.3.2):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
-> (Reihe „Ähnliche Videos“ im Player, Weiterschauen auf dem Startbildschirm, Menü bei langem OK, Profile und PIN, Kommentare, Abo-Import, Hintergrund-Wiedergabe, automatische Bildrate,
+> **Stand (1.4.0):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
+> (Warteschlange, Fehlerprotokoll, Reihe „Ähnliche Videos“ im Player, Weiterschauen auf dem Startbildschirm, Menü bei langem OK, Profile und PIN, Kommentare, Abo-Import, Hintergrund-Wiedergabe, automatische Bildrate,
 > Handy-Fernbedienung, Auto-Update, DeArrow-Bilder).
 > Rechne mit Fehlerbehebung nach den ersten Tests auf dem Gerät.
 
@@ -23,6 +23,9 @@ Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
 - **Weiterschauen auf dem Startbildschirm** von Android TV (angefangene Videos, Klick setzt fort; nicht auf Fire TV,
   auf Google TV je nach Gerät)
 - **Ähnliche Videos:** im Player nach unten drücken zeigt eine Reihe mit passenden Videos unter der Steuerung (nach oben schließt sie)
+- **Warteschlange:** im Videomenü „Als Nächstes abspielen“ oder „Ans Ende der Warteschlange“; sie läuft vor Playlist und Vorschlägen
+  (Anzeige im Player unter „Mehr“, Abspielen über den Tab Playlists; sie bleibt nur bis zum Beenden der App)
+- **Fehlerprotokoll:** Abstürze und nicht abspielbare Videos werden gespeichert (Einstellungen oder am Handy über die Fernbedienungs-Seite)
 - **Kommentare** im Player (Menü „Mehr“), mit Nachladen
 - **Profile** (bis zu 5, je mit eigenen Abos, Verlauf, Playlists und Einstellungen) mit optionaler **PIN** –
   ein Zugangsschutz, kein Jugendschutz: Inhalte werden nicht gefiltert

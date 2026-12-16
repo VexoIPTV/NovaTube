@@ -1,5 +1,5 @@
 {
-  "versionCode": 14,
-  "versionName": "1.6.0",
-  "notes": "Startseite nach dem eigenen Verlauf: Für dich, Neu von oft geschauten Kanälen, Weil du … geschaut hast"
+  "versionCode": 15,
+  "versionName": "1.6.1",
+  "notes": "Größerer Video-Puffer, Messwerte bei Rucklern im Fehlerprotokoll, Qualität sinkt auch wenn der Decoder nicht mitkommt"
 }

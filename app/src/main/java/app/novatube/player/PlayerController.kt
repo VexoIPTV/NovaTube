@@ -21,6 +21,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.dash.DashMediaSource
@@ -84,9 +85,12 @@ class PlayerController(context: Context) {
     val player: ExoPlayer = ExoPlayer.Builder(context)
         .setRenderersFactory(DefaultRenderersFactory(context).setEnableDecoderFallback(true))
         .setLoadControl(
+            // Mehr Vorrat als vorher (30 bis 90 s) und nach einem Ruckler erst bei 5 s weiter, damit es nicht gleich
+            // wieder hängt. Die Größe ist auf 80 MB begrenzt, damit bei sehr hohen Bitraten (4K) der Speicher reicht.
             DefaultLoadControl.Builder()
-                .setBufferDurationsMs(20_000, 60_000, 1_000, 2_500)
-                .setPrioritizeTimeOverSizeThresholds(true)
+                .setBufferDurationsMs(30_000, 90_000, 1_000, 5_000)
+                .setTargetBufferBytes(80 * 1024 * 1024)
+                .setPrioritizeTimeOverSizeThresholds(false)
                 .build(),
         )
         .setAudioAttributes(audioAttributes, true)
@@ -212,6 +216,63 @@ class PlayerController(context: Context) {
         @Volatile var capUntil = 0L
     }
 
+    // ---------- Messwerte für Ruckler ----------
+
+    private val aheadHistory = ArrayList<Long>()
+    private var stallNote = ""
+    private val drops = ArrayList<Pair<Long, Int>>()
+    private var recentDrops = 0
+    private var decoderName = ""
+
+    private val analytics = object : AnalyticsListener {
+        override fun onVideoDecoderInitialized(
+            eventTime: AnalyticsListener.EventTime,
+            decoderName: String,
+            initializedTimestampMs: Long,
+            initializationDurationMs: Long,
+        ) {
+            this@PlayerController.decoderName = decoderName
+            val software = decoderName.startsWith("OMX.google") || decoderName.startsWith("c2.android") ||
+                decoderName.contains("sw", ignoreCase = true) && decoderName.contains("dec", ignoreCase = true)
+            log("Decoder: $decoderName" + if (software) " (Software, kann langsam sein)" else "")
+        }
+
+        override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+            val now = SystemClock.elapsedRealtime()
+            drops.add(Pair(now, droppedFrames))
+            drops.removeAll { now - it.first > 10_000L }
+            recentDrops = drops.sumOf { it.second }
+            // Nach Sprüngen und Qualitätswechseln fallen kurz Bilder weg; das zählt nicht.
+            val settled = hasPlayed && isPlaying && now - seekAt > 4_000L && now - lastQualityChange > 8_000L
+            if (recentDrops >= 60 && settled) {
+                log("Viele verworfene Bilder ($recentDrops in 10 s): der Decoder kommt nicht hinterher")
+                drops.clear()
+                recentDrops = 0
+                noteStall(now)
+                noteStall(now)
+            }
+        }
+    }
+
+    /** Hält einen längeren Ruckler mit Messwerten fest, damit sich Netz, Puffer und Decoder auseinanderhalten lassen. */
+    private fun reportStall(length: Long) {
+        val vf = player.videoFormat
+        val streamKbit = (vf?.bitrate ?: 0) / 1000
+        val estimate = DefaultBandwidthMeter.getSingletonInstance(appContext).bitrateEstimate
+        val mbit = estimate / 1_000_000.0
+        val verdict = when {
+            recentDrops >= 30 -> "Decoder überlastet"
+            estimate > 0 && streamKbit > 0 && estimate < streamKbit * 1000L * 2 -> "Datenrate knapp"
+            estimate > 0 -> "Datenrate laut Messung ausreichend: Server oder Verbindungsaufbau zu langsam"
+            else -> "keine Messung"
+        }
+        val line = "Ruckler ${seconds(length)} bei ${vf?.height ?: 0}p ($streamKbit kbit/s): $stallNote; " +
+            String.format(Locale.US, "Netz ca. %.0f Mbit/s", mbit) + "; verworfene Bilder $recentDrops; " +
+            "Decoder ${decoderName.ifEmpty { "?" }} => $verdict"
+        log(line)
+        CrashLog.note("Ruckler im Video (${video?.id ?: ""})", line)
+    }
+
     private fun noteStall(now: Long) {
         stalls.add(now)
         stalls.removeAll { now - it > 60_000L }
@@ -315,6 +376,10 @@ class PlayerController(context: Context) {
             if (playbackState == Player.STATE_BUFFERING) {
                 if (hasPlayed && player.playWhenReady && now - seekAt > 4_000L && stallStart == 0L) {
                     stallStart = now
+                    val before = aheadHistory.firstOrNull()
+                    val last = aheadHistory.getOrNull(aheadHistory.size - 4)
+                    stallNote = "Puffer vorher " + (before?.let { "${it / 1000} s" } ?: "?") + " / " +
+                        (last?.let { "${it / 1000} s" } ?: "?")
                     val started = now
                     scope.launch {
                         delay(7_000L)
@@ -329,6 +394,7 @@ class PlayerController(context: Context) {
                 val length = now - stallStart
                 stallStart = 0L
                 if (length > 700L) noteStall(now)
+                if (length > 1_500L) reportStall(length)
             }
             if (playbackState == Player.STATE_READY) {
                 hasPlayed = true
@@ -352,6 +418,7 @@ class PlayerController(context: Context) {
 
     init {
         player.addListener(listener)
+        player.addAnalyticsListener(analytics)
         // Untertitel sind zunächst aus; sie werden erst auf Wunsch eingeschaltet.
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
@@ -842,6 +909,7 @@ class PlayerController(context: Context) {
             lines.add("Ton" to "${af.codecs ?: af.sampleMimeType ?: "?"}$rate")
         }
         lines.add("Abspielweg" to (attempts.getOrNull(attemptIndex)?.tech ?: "–"))
+        if (decoderName.isNotEmpty()) lines.add("Decoder" to decoderName)
         val counters = player.videoDecoderCounters
         if (counters != null) {
             counters.ensureUpdated()
@@ -867,6 +935,10 @@ class PlayerController(context: Context) {
         val d = player.duration
         durationMs = if (d == C.TIME_UNSET) 0L else d
         bufferedMs = player.bufferedPosition.coerceAtLeast(0L)
+        if (isPlaying) {
+            aheadHistory.add(bufferedMs - positionMs)
+            if (aheadHistory.size > 20) aheadHistory.removeAt(0)
+        }
         val fps = player.videoFormat?.frameRate ?: 0f
         if (fps > 0f && fps != videoFrameRate) videoFrameRate = fps
         checkSponsor()

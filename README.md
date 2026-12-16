@@ -3,8 +3,8 @@
 YouTube-Client nur für **Android TV** (Kotlin, Jetpack Compose, Media3/ExoPlayer, NewPipeExtractor).
 Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
 
-> **Stand (1.4.0):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
-> (Warteschlange, Fehlerprotokoll, Reihe „Ähnliche Videos“ im Player, Weiterschauen auf dem Startbildschirm, Menü bei langem OK, Profile und PIN, Kommentare, Abo-Import, Hintergrund-Wiedergabe, automatische Bildrate,
+> **Stand (1.5.0):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
+> (automatische Qualität, Kanal-Gruppen, Kapitel mit Vorschaubildern, Warteschlange, Fehlerprotokoll, Reihe „Ähnliche Videos“ im Player, Weiterschauen auf dem Startbildschirm, Menü bei langem OK, Profile und PIN, Kommentare, Abo-Import, Hintergrund-Wiedergabe, automatische Bildrate,
 > Handy-Fernbedienung, Auto-Update, DeArrow-Bilder).
 > Rechne mit Fehlerbehebung nach den ersten Tests auf dem Gerät.
 
@@ -26,6 +26,11 @@ Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
 - **Warteschlange:** im Videomenü „Als Nächstes abspielen“ oder „Ans Ende der Warteschlange“; sie läuft vor Playlist und Vorschlägen
   (Anzeige im Player unter „Mehr“, Abspielen über den Tab Playlists; sie bleibt nur bis zum Beenden der App)
 - **Fehlerprotokoll:** Abstürze und nicht abspielbare Videos werden gespeichert (Einstellungen oder am Handy über die Fernbedienungs-Seite)
+- **Kapitel mit Vorschaubildern** und **Videobeschreibung** im Player (Menü „Mehr“)
+- **Kanal-Gruppen** bei den Abos (zum Beispiel Musik, Gaming): Reiter über den Kanälen, filtert Kanäle und Feed;
+  einen Kanal mit OK lange drücken ordnet ihn Gruppen zu
+- **Automatische Qualität:** bei Rucklern wird die Auflösung gesenkt und nach stabiler Wiedergabe vorsichtig wieder angehoben
+  (abschaltbar; eine im Player gewählte Qualität bleibt)
 - **Kommentare** im Player (Menü „Mehr“), mit Nachladen
 - **Profile** (bis zu 5, je mit eigenen Abos, Verlauf, Playlists und Einstellungen) mit optionaler **PIN** –
   ein Zugangsschutz, kein Jugendschutz: Inhalte werden nicht gefiltert

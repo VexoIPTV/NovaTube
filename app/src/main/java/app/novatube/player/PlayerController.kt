@@ -21,6 +21,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -483,13 +484,19 @@ class PlayerController(context: Context) {
     // ---------- Laden ----------
 
     /** Lädt das Video und startet die Wiedergabe. [fresh] holt die Stream-Adressen neu von YouTube. */
-    suspend fun load(item: VideoItem, fresh: Boolean = false) {
+    suspend fun load(item: VideoItem, fresh: Boolean = false, resumeAt: Long = -1L) {
         val token = ++loadToken
         video = item
         loading = true
         error = null
-        diagnostics.clear()
-        codecRecoveries = 0
+        if (resumeAt < 0L) {
+            // Neues Video (nicht nur frische Adressen mitten in der Wiedergabe): Protokoll und Zähler zurücksetzen.
+            diagnostics.clear()
+            codecRecoveries = 0
+            refreshCount = 0
+            refreshing = false
+            lockHeight = 0
+        }
         phase = "Videoinformationen laden …"
         loadStartedAt = SystemClock.elapsedRealtime()
         infoMs = -1L
@@ -537,7 +544,7 @@ class PlayerController(context: Context) {
             .sortedBy { it.startMs }
 
         val cap = if (Store.autoQuality && System.currentTimeMillis() < Session.capUntil) Session.capHeight else Int.MAX_VALUE
-        val preferred = Streams.pickQuality(p, minOf(Store.maxHeight, cap))
+        val preferred = Streams.pickQuality(p, if (lockHeight > 0) lockHeight else minOf(Store.maxHeight, cap))
         ceiling = Streams.pickQuality(p, Store.maxHeight)
 
         // Schnelltest: welche Anfrage-Art nimmt YouTube für diesen Stream an?
@@ -555,10 +562,10 @@ class PlayerController(context: Context) {
             return
         }
 
-        val resume = if (p.isLive) {
-            0L
-        } else {
-            Store.progressFor(id)?.takeIf { it.canResume }?.positionMs ?: 0L
+        val resume = when {
+            p.isLive -> 0L
+            resumeAt >= 0L -> resumeAt
+            else -> Store.progressFor(id)?.takeIf { it.canResume }?.positionMs ?: 0L
         }
 
         if (Store.autoSubtitles) {
@@ -726,6 +733,21 @@ class PlayerController(context: Context) {
         ended = false
         if (subtitleLabel != null) pendingSubtitle = subtitleLabel
         log("Versuch ${attemptIndex + 1}/${attempts.size}: ${attempt.description} (${attempt.tech})")
+        refreshing = false
+        // Beim HLS-Notweg wählt der Player die Spur selbst. Ohne Vorgabe nimmt er VP9, und dessen Hardware-Decoder
+        // zeigt auf manchen Boxen kaputte Bilder. Deshalb wird nach Einstellung H.264 bevorzugt und die Höhe begrenzt.
+        val trackParams = player.trackSelectionParameters.buildUpon()
+        if (attempt.tech == "HLS") {
+            val order = when (Store.codecPreference) {
+                1 -> arrayOf(MimeTypes.VIDEO_VP9, MimeTypes.VIDEO_H264, MimeTypes.VIDEO_AV1)
+                2 -> arrayOf(MimeTypes.VIDEO_AV1, MimeTypes.VIDEO_VP9, MimeTypes.VIDEO_H264)
+                else -> arrayOf(MimeTypes.VIDEO_H264, MimeTypes.VIDEO_VP9, MimeTypes.VIDEO_AV1)
+            }
+            trackParams.setPreferredVideoMimeTypes(*order).setMaxVideoSize(Int.MAX_VALUE, Store.maxHeight)
+        } else {
+            trackParams.clearVideoSizeConstraints()
+        }
+        player.trackSelectionParameters = trackParams.build()
         try {
             val source = attempt.build()
             if (isLive) {
@@ -743,9 +765,61 @@ class PlayerController(context: Context) {
         }
     }
 
+    private var refreshCount = 0
+    private var lastRefreshAt = 0L
+    private var refreshing = false
+    private var lockHeight = 0
+
+    /** Verrät, warum eine Stream-Adresse abgelehnt wird (ohne persönliche Daten): Client, Ablauf, Token, IP-Art. */
+    private fun describeUrl(uri: Uri): String {
+        val expire = uri.getQueryParameter("expire")?.toLongOrNull()
+        val left = expire?.let { it - System.currentTimeMillis() / 1000L }
+        val validity = when {
+            left == null -> "ohne Ablaufzeit"
+            left > 0L -> "noch ${left / 60L} min gültig"
+            else -> "seit ${-left / 60L} min abgelaufen"
+        }
+        val ip = uri.getQueryParameter("ip")
+        val ipKind = when {
+            ip == null -> "IP unbekannt"
+            ip.contains(':') -> "an IPv6 gebunden"
+            else -> "an IPv4 gebunden"
+        }
+        val pot = if (uri.getQueryParameter("pot") != null) "mit" else "ohne"
+        return "Client ${uri.getQueryParameter("c") ?: "?"}, $validity, $ipKind, $pot PO-Token"
+    }
+
+    /** Holt frische Stream-Adressen und macht an der aktuellen Stelle weiter (statt alle toten Adressen durchzuprobieren). */
+    private fun refreshStreams(position: Long, why: String) {
+        val item = video ?: return
+        refreshing = true
+        lastRefreshAt = SystemClock.elapsedRealtime()
+        lockHeight = if (userPickedQuality) (quality?.height ?: 0) else 0
+        hasPlayed = false
+        stalls.clear()
+        stallStart = 0L
+        log("$why: hole frische Stream-Adressen ($refreshCount/3) bei ${position / 1000} s")
+        if (refreshCount == 1) {
+            CrashLog.note("Stream abgelehnt mitten im Video (${item.id})", diagnostics.joinToString("\n"))
+        }
+        scope.launch { load(item, fresh = true, resumeAt = position) }
+    }
+
     private fun handleError(e: PlaybackException) {
         val position = if (player.currentPosition > 0) player.currentPosition else startPositionMs
-        log("Fehler: ${shortReason(e)}")
+        if (refreshing) return
+        log("Fehler: ${shortReason(e)} bei ${position / 1000} s")
+        val http = e.cause as? HttpDataSource.InvalidResponseCodeException
+        if (http != null && (http.responseCode == 403 || http.responseCode == 410)) {
+            log("Adresse: " + describeUrl(http.dataSpec.uri))
+            val now = SystemClock.elapsedRealtime()
+            val hls = attempts.getOrNull(attemptIndex)?.tech == "HLS"
+            if (!hls && refreshCount < 3 && now - lastRefreshAt > 15_000L && video != null) {
+                refreshCount += 1
+                refreshStreams(position, "HTTP ${http.responseCode}")
+                return
+            }
+        }
         if (attemptIndex + 1 < attempts.size) {
             attemptIndex += 1
             startAttempt(position)

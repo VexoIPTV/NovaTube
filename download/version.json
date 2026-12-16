@@ -1,5 +1,5 @@
 {
-  "versionCode": 16,
-  "versionName": "1.6.2",
-  "notes": "Decoder-Fehler werden erkannt, protokolliert und durch einen Neuaufbau der Wiedergabe behoben"
+  "versionCode": 17,
+  "versionName": "1.6.3",
+  "notes": "Bei HTTP 403 mitten im Video holt die App frische Stream-Adressen und macht an der Stelle weiter; der Notweg HLS bevorzugt H.264 (kein kaputtes Bild mehr)"
 }

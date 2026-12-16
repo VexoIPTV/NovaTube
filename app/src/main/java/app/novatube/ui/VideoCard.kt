@@ -1,5 +1,7 @@
 package app.novatube.ui
 
+import app.novatube.data.Store
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +55,8 @@ fun VideoCard(
     var focused by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     val shown = rememberShown(video)
+    // Nur dort markieren, wo kein eigener Fortschritt gezeigt wird (nicht im Verlauf und nicht in „Weiter ansehen“).
+    val watched = progress <= 0f && Store.watchedMode != 2 && Store.isWatched(video.id)
     LaunchedEffect(focused, video.url) {
         if (focused && !video.isLive) {
             delay(450)
@@ -73,17 +77,21 @@ fun VideoCard(
             },
             onLongClick = { menuOpen = true },
         ) { _ ->
-            Thumb(shown.thumbnail, Modifier.fillMaxSize())
-            if (badge != null) {
+            Thumb(
+                shown.thumbnail,
+                Modifier.fillMaxSize().alpha(if (!watched) 1f else if (focused) 0.85f else 0.5f),
+            )
+            val label = if (watched) "GESEHEN" else badge
+            if (label != null) {
                 Text(
-                    badge,
+                    label,
                     style = Type.badge,
                     color = Color.White,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(8.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(Pal.Accent)
+                        .background(if (watched) Color(0xCC3A3A44) else Pal.Accent)
                         .padding(horizontal = 6.dp, vertical = 3.dp),
                 )
             }

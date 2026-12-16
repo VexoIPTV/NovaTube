@@ -56,6 +56,10 @@ data class HistoryEntry(
 
     val canResume: Boolean
         get() = positionMs > 15_000 && (durationMs <= 0 || positionMs < durationMs - 30_000)
+
+    /** Bis auf den Abspann gesehen (oder von Hand als gesehen markiert). */
+    val watched: Boolean
+        get() = durationMs > 0 && (positionMs >= durationMs - 30_000 || progress >= 0.92f)
 }
 
 /** Ein Kommentar unter einem Video. */

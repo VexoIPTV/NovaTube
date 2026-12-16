@@ -1,5 +1,12 @@
 package app.novatube.ui
 
+import app.novatube.data.Store
+import app.novatube.data.WatchNext
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.FlowPreview
+import androidx.compose.runtime.snapshotFlow
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -46,6 +53,7 @@ fun NovaRoot() {
     }
 }
 
+@OptIn(FlowPreview::class)
 @Composable
 private fun NovaMain() {
     val activity = LocalContext.current as? Activity
@@ -64,6 +72,15 @@ private fun NovaMain() {
     LaunchedEffect(Unit) {
         RemoteServer.sync()
         Updater.check(context, silent = true)
+    }
+
+    // „Weiterschauen“ auf dem Startbildschirm des Fernsehers aktuell halten (leicht verzögert, nicht bei jedem Schritt).
+    LaunchedEffect(pid) {
+        snapshotFlow { Store.watchNext to Store.history.toList() }
+            .debounce(3000)
+            .collect { (enabled, list) ->
+                withContext(Dispatchers.IO) { WatchNext.sync(context.applicationContext, list, enabled) }
+            }
     }
 
     /**
@@ -115,6 +132,15 @@ private fun NovaMain() {
                     openVideo(item)
                 }
             }
+        }
+    }
+
+    // Link vom Startbildschirm (oder von außen): das Video öffnen, sobald die Oberfläche bereit ist.
+    val pending = RemoteBus.pendingOpen
+    LaunchedEffect(pending) {
+        if (pending != null) {
+            RemoteBus.pendingOpen = null
+            RemoteBus.commands.emit(RemoteBus.Command.Open(pending))
         }
     }
 

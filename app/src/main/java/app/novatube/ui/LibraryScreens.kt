@@ -102,6 +102,7 @@ fun SubsScreen(
 ) {
     val subs = Store.subs
     val firstFocus = remember { FocusRequester() }
+    val feedShown = if (Store.watchedMode == 1) vm.feed.filter { !Store.isWatched(it.id) } else vm.feed.toList()
 
     LaunchedEffect(subs.size) {
         vm.refresh()
@@ -169,7 +170,7 @@ fun SubsScreen(
                     }
                 }
             }
-            itemsIndexed(vm.feed) { _, video ->
+            itemsIndexed(feedShown) { _, video ->
                 val published = YouTubeRepo.publishedAt(video.id)
                 VideoCard(
                     video = video,
@@ -234,6 +235,8 @@ private fun heightLabel(h: Int): String = if (h >= 2160) "4K (2160p)" else "${h}
 
 private val subtitleScales = listOf(75, 100, 125, 150, 200)
 
+private val watchedLabels = listOf("Abdunkeln", "Im Abo-Feed ausblenden", "Nicht markieren")
+
 private val codecLabels = listOf("H.264 zuerst (am kompatibelsten)", "VP9 zuerst (effizienter)", "AV1 zuerst (sparsam, neuere Geräte)")
 
 @Composable
@@ -295,6 +298,22 @@ fun SettingsScreen() {
                 subtitle = "Versteckt Shorts in Suche, Kanälen und Vorschlägen.",
                 value = if (Store.hideShorts) "An" else "Aus",
                 onClick = { Store.setHideShorts(!Store.hideShorts) },
+            )
+        }
+        item {
+            SettingRow(
+                title = "Gesehene Videos",
+                subtitle = "Gesehene Videos erscheinen abgedunkelt mit „GESEHEN“. Im Menü eines Videos (OK lange drücken) lässt sich das von Hand ändern.",
+                value = watchedLabels[Store.watchedMode.coerceIn(0, 2)],
+                onClick = { Store.setWatchedMode((Store.watchedMode + 1) % 3) },
+            )
+        }
+        item {
+            SettingRow(
+                title = "Weiterschauen auf dem Startbildschirm",
+                subtitle = "Zeigt angefangene Videos auf dem Android-TV-Startbildschirm (für alle sichtbar, die am Fernseher sind). Nicht jedes Gerät unterstützt das, Fire TV nicht.",
+                value = if (Store.watchNext) "An" else "Aus",
+                onClick = { Store.setWatchNext(!Store.watchNext) },
             )
         }
         item {

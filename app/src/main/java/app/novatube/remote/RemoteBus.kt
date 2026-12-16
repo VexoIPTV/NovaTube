@@ -1,5 +1,8 @@
 package app.novatube.remote
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
 import app.novatube.player.PlayerController
 import kotlinx.coroutines.flow.MutableSharedFlow
 
@@ -12,6 +15,9 @@ object RemoteBus {
     }
 
     val commands = MutableSharedFlow<Command>(extraBufferCapacity = 8)
+
+    /** Video, das beim Start per Link (Startbildschirm „Weiterschauen“) geöffnet werden soll; wird von der Oberfläche abgeholt. */
+    var pendingOpen by mutableStateOf<String?>(null)
 
     /** Der gerade aktive Player (nur gesetzt, solange die Wiedergabe-Ansicht offen ist). */
     @Volatile

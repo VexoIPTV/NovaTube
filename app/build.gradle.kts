@@ -87,6 +87,7 @@ dependencies {
 
     implementation(libs.coil.compose)
     implementation(libs.okhttp)
+    implementation(libs.tvprovider)
     implementation(libs.coroutines.android)
 
     implementation(libs.newpipe.extractor)

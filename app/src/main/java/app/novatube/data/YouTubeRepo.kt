@@ -109,8 +109,9 @@ object YouTubeRepo {
         count = streamCount,
     )
 
-    private fun shown(video: VideoItem): Boolean =
-        !(Store.hideShorts && video.isShort) && !Store.isHidden(video.channelUrl)
+    /** [ownChannel]: Videos auf der Seite des Kanals selbst; dort zählt „ausgeblendet“ nicht, sonst wäre die Seite leer. */
+    private fun shown(video: VideoItem, ownChannel: Boolean = false): Boolean =
+        !(Store.hideShorts && video.isShort) && (ownChannel || !Store.isHidden(video.channelUrl))
 
     private fun toEntry(item: InfoItem): Entry? = when (item) {
         is StreamInfoItem -> item.toVideo().takeIf { shown(it) }
@@ -258,7 +259,7 @@ object YouTubeRepo {
 
     private fun entriesOf(items: List<InfoItem>): List<Entry> = items.mapNotNull { item ->
         when (item) {
-            is StreamInfoItem -> item.toVideo().takeIf { shown(it) }
+            is StreamInfoItem -> item.toVideo().takeIf { shown(it, ownChannel = true) }
             is PlaylistInfoItem -> item.toPlaylist()
             else -> null
         }

@@ -101,6 +101,8 @@ object Store {
     private val backgroundPref = BoolPref("backgroundPlay", false)
     private val frameRatePref = BoolPref("autoFrameRate", false)
     private val aspectPref = IntPref("aspectMode", 0)
+    private val watchedModePref = IntPref("watchedMode", 0)
+    private val watchNextPref = BoolPref("watchNext", true)
     private val remotePref = BoolPref("remoteEnabled", false, device = true)
     private val remotePinPref = StringPref("remotePin", "", device = true)
 
@@ -113,6 +115,20 @@ object Store {
     val subtitleScale: Int get() = subtitleScalePref.value
     val showDislikes: Boolean get() = dislikesPref.value
     val hideShorts: Boolean get() = hideShortsPref.value
+
+    /** Gesehene Videos: 0 = abdunkeln und markieren, 1 = zusätzlich im Abo-Feed ausblenden, 2 = nicht markieren. */
+    val watchedMode: Int get() = watchedModePref.value
+
+    /** Angefangene Videos auf dem Startbildschirm von Android TV zeigen. */
+    val watchNext: Boolean get() = watchNextPref.value
+
+    fun setWatchNext(value: Boolean) {
+        watchNextPref.value = value
+    }
+
+    fun setWatchedMode(value: Int) {
+        watchedModePref.value = value
+    }
 
     /** 0 = H.264 zuerst (am kompatibelsten), 1 = VP9 zuerst, 2 = AV1 zuerst. */
     val codecPreference: Int get() = codecPref.value
@@ -401,6 +417,14 @@ object Store {
         history.add(0, HistoryEntry(video, positionMs, durationMs, System.currentTimeMillis()))
         while (history.size > 120) history.removeAt(history.lastIndex)
         persistHistory()
+    }
+
+    fun isWatched(videoId: String): Boolean = history.firstOrNull { it.video.id == videoId }?.watched == true
+
+    /** Markiert ein Video von Hand als gesehen (es erscheint dann auch im Verlauf). */
+    fun markWatched(video: VideoItem) {
+        val total = (video.durationSec * 1000L).coerceAtLeast(60_000L)
+        touchHistory(video, total, total)
     }
 
     fun removeFromHistory(videoId: String) {

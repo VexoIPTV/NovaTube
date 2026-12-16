@@ -423,7 +423,15 @@ fun VideoMenu(video: VideoItem, onDismiss: () -> Unit) {
                     },
                 )
             }
-            if (Store.progressFor(video.id) != null) {
+            val watched = Store.isWatched(video.id)
+            DialogItem(
+                text = if (watched) "Als ungesehen markieren" else "Als gesehen markieren",
+                onClick = {
+                    if (watched) Store.removeFromHistory(video.id) else Store.markWatched(video)
+                    onDismiss()
+                },
+            )
+            if (!watched && Store.progressFor(video.id) != null) {
                 DialogItem(
                     text = "Aus dem Verlauf entfernen",
                     onClick = {

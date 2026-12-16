@@ -78,8 +78,8 @@ fun Focusable(
     var focused by remember { mutableStateOf(false) }
     // Merkt sich, dass ein langer Druck schon behandelt wurde, damit beim Loslassen kein Klick folgt.
     val longHandled = remember { BooleanArray(1) }
-    val scale by animateFloatAsState(if (focused) focusedScale else 1f, tween(150), label = "focusScale")
-    val glow by animateFloatAsState(if (focused) 1f else 0f, tween(180), label = "focusGlow")
+    val scale by animateFloatAsState(if (focused) focusedScale else 1f, tween(110), label = "focusScale")
+    val glow by animateFloatAsState(if (focused) 1f else 0f, tween(120), label = "focusGlow")
     val interaction = remember { MutableInteractionSource() }
 
     Box(
@@ -89,11 +89,19 @@ fun Focusable(
                 scaleX = scale
                 scaleY = scale
             }
-            .shadow(
-                elevation = (20 * glow).dp,
-                shape = shape,
-                ambientColor = Color.Black,
-                spotColor = Color.Black,
+            // Schatten nur beim vergrößerten, fokussierten Element und mit fester Stärke:
+            // ein ständig animierter Schatten ist auf schwächeren Fernsehern der größte Ruckler.
+            .then(
+                if (focused && focusedScale > 1f) {
+                    Modifier.shadow(
+                        elevation = 14.dp,
+                        shape = shape,
+                        ambientColor = Color.Black,
+                        spotColor = Color.Black,
+                    )
+                } else {
+                    Modifier
+                },
             )
             .clip(shape)
             .then(

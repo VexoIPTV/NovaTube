@@ -1,5 +1,10 @@
 package app.novatube.ui
 
+import android.os.SystemClock
+import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import app.novatube.data.Store
 import app.novatube.data.WatchNext
 import kotlinx.coroutines.withContext
@@ -167,8 +172,28 @@ private fun NovaMain() {
         }
     }
 
+    // Hält man eine Pfeiltaste, kommen die Wiederholungen oft schneller, als der Fernseher die Bewegung zeichnen kann.
+    // Außerhalb des Players werden sie auf etwa alle 90 ms begrenzt, damit der Fokus gleichmäßig läuft statt zu springen.
+    val lastMove = remember { LongArray(1) }
     CompositionLocalProvider(LocalOpenChannel provides { url: String -> openChannel(url) }) {
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent { e ->
+                if (current is Route.Watch || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val code = e.nativeKeyEvent.keyCode
+                val arrow = code == AndroidKeyEvent.KEYCODE_DPAD_UP || code == AndroidKeyEvent.KEYCODE_DPAD_DOWN ||
+                    code == AndroidKeyEvent.KEYCODE_DPAD_LEFT || code == AndroidKeyEvent.KEYCODE_DPAD_RIGHT
+                if (!arrow) return@onPreviewKeyEvent false
+                val now = SystemClock.uptimeMillis()
+                if (e.nativeKeyEvent.repeatCount > 0 && now - lastMove[0] < 90L) {
+                    true
+                } else {
+                    lastMove[0] = now
+                    false
+                }
+            },
+    ) {
         Aurora()
         when (current) {
             is Route.Main -> {

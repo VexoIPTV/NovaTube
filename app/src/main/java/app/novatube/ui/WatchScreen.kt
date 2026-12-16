@@ -472,6 +472,11 @@ fun WatchScreen(
     BackHandler {
         when {
             panel != null -> closePanel()
+            stripOpen -> {
+                stripOpen = false
+                stripFocused = false
+                focusTick += 1
+            }
             showNext -> {
                 cancelNext = true
                 controlsVisible = true

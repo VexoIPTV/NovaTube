@@ -1,5 +1,5 @@
 {
-  "versionCode": 13,
-  "versionName": "1.5.2",
-  "notes": "Video startet von selbst, auch wenn der Fernseher den Start kurz unterbricht (Audiofokus, Tonwechsel)"
+  "versionCode": 14,
+  "versionName": "1.6.0",
+  "notes": "Startseite nach dem eigenen Verlauf: Für dich, Neu von oft geschauten Kanälen, Weil du … geschaut hast"
 }

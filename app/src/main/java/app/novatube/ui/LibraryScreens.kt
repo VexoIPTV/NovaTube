@@ -465,6 +465,14 @@ fun SettingsScreen() {
         }
         item {
             SettingRow(
+                title = "Startseite nach meinem Verlauf",
+                subtitle = "Zeigt oben „Für dich“, Neues von Kanälen, die du oft schaust, und Vorschläge zu den letzten Videos. Der Verlauf bleibt auf dem Gerät.",
+                value = if (Store.personalHome) "An" else "Aus",
+                onClick = { Store.setPersonalHome(!Store.personalHome) },
+            )
+        }
+        item {
+            SettingRow(
                 title = "Weiterschauen auf dem Startbildschirm",
                 subtitle = "Zeigt angefangene Videos auf dem Android-TV-Startbildschirm (für alle sichtbar, die am Fernseher sind). Nicht jedes Gerät unterstützt das, Fire TV nicht.",
                 value = if (Store.watchNext) "An" else "Aus",

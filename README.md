@@ -3,13 +3,14 @@
 YouTube-Client nur für **Android TV** (Kotlin, Jetpack Compose, Media3/ExoPlayer, NewPipeExtractor).
 Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
 
-> **Stand (1.5.2):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
-> (automatische Qualität, Kanal-Gruppen, Kapitel mit Vorschaubildern, Warteschlange, Fehlerprotokoll, Reihe „Ähnliche Videos“ im Player, Weiterschauen auf dem Startbildschirm, Menü bei langem OK, Profile und PIN, Kommentare, Abo-Import, Hintergrund-Wiedergabe, automatische Bildrate,
+> **Stand (1.6.0):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
+> (Startseite nach dem Verlauf, automatische Qualität, Kanal-Gruppen, Kapitel mit Vorschaubildern, Warteschlange, Fehlerprotokoll, Reihe „Ähnliche Videos“ im Player, Weiterschauen auf dem Startbildschirm, Menü bei langem OK, Profile und PIN, Kommentare, Abo-Import, Hintergrund-Wiedergabe, automatische Bildrate,
 > Handy-Fernbedienung, Auto-Update, DeArrow-Bilder).
 > Rechne mit Fehlerbehebung nach den ersten Tests auf dem Gerät.
 
 ## Funktionen
 
+- **Startseite nach deinem Verlauf:** oben „Für dich“ (passt zu mehreren der zuletzt gesehenen Videos), „Neu von Kanälen, die du oft schaust“ und „Weil du … geschaut hast“. Rechnet nur auf dem Gerät, in den Einstellungen abschaltbar.
 - **Start:** Videozeilen im Stil von YouTube TV (weißer Fokusrahmen, rote Akzente) für Weiterschauen, Abos, Live, Musik, Gaming, Filme
 - **Suche:** Eingabe mit Vorschlägen und letzten Suchen, Ergebnisse als Raster (Videos oder Kanäle), automatisches Nachladen
 - **Kanäle:** Kopfbereich mit Banner, Abonnieren-Knopf, Videoliste

@@ -103,6 +103,7 @@ object Store {
     private val aspectPref = IntPref("aspectMode", 0)
     private val watchedModePref = IntPref("watchedMode", 0)
     private val watchNextPref = BoolPref("watchNext", true)
+    private val personalHomePref = BoolPref("personalHome", true)
     private val autoQualityPref = BoolPref("autoQuality", true)
     private val remotePref = BoolPref("remoteEnabled", false, device = true)
     private val remotePinPref = StringPref("remotePin", "", device = true)
@@ -125,6 +126,13 @@ object Store {
 
     fun setAutoQuality(value: Boolean) {
         autoQualityPref.value = value
+    }
+
+    /** Startseite nach dem Verlauf ausrichten („Für dich“ und Co.). */
+    val personalHome: Boolean get() = personalHomePref.value
+
+    fun setPersonalHome(value: Boolean) {
+        personalHomePref.value = value
     }
 
     /** Angefangene Videos auf dem Startbildschirm von Android TV zeigen. */

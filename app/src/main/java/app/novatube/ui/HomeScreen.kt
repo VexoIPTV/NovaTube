@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,12 +40,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import android.os.SystemClock
 import app.novatube.data.Fmt
+import app.novatube.data.HistoryEntry
+import app.novatube.data.Personal
 import app.novatube.data.Store
 import app.novatube.data.VideoItem
 import app.novatube.data.YouTubeRepo
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -79,6 +85,15 @@ class HomeViewModel : ViewModel() {
     )
 
     val rows = MutableStateFlow(specs.map { RowState(it.id, it.title, emptyList(), true) })
+
+    /** Reihen, die aus dem Verlauf entstehen (leer, solange es keinen Verlauf gibt oder sie aus sind). */
+    val personal = MutableStateFlow<List<RowState>>(emptyList())
+    private var personalSig = ""
+    private var personalAt = 0L
+    private var personalJob: Job? = null
+    var personalHandled = false
+    var userMoved = false
+
     val listState = LazyListState()
     private val rowListStates = HashMap<String, LazyListState>()
 
@@ -93,6 +108,37 @@ class HomeViewModel : ViewModel() {
     }
 
     fun rowListState(id: String): LazyListState = rowListStates.getOrPut(id) { LazyListState() }
+
+    /** Aktualisiert die Verlaufs-Reihen, wenn sich der Verlauf geändert hat (höchstens alle 30 Minuten sonst). */
+    fun refreshPersonal(history: List<HistoryEntry>) {
+        if (!Store.personalHome || history.isEmpty()) {
+            personalJob?.cancel()
+            personalSig = ""
+            if (personal.value.isNotEmpty()) personal.value = emptyList()
+            return
+        }
+        val sig = Personal.signature(history)
+        val now = SystemClock.elapsedRealtime()
+        if (sig == personalSig && now - personalAt < 30 * 60_000L) return
+        personalSig = sig
+        personalAt = now
+        personalJob?.cancel()
+        personalJob = viewModelScope.launch {
+            val built = try {
+                Personal.build(history)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyList<Personal.Row>()
+            }
+            if (built.isEmpty()) {
+                // Nichts bekommen (z. B. kein Netz): alte Reihen behalten und beim nächsten Mal erneut versuchen.
+                personalSig = ""
+            } else {
+                personal.value = built.map { RowState(it.id, it.title, it.items, false) }
+            }
+        }
+    }
 
     fun reload() {
         generation++
@@ -142,6 +188,12 @@ private class HomeRow(
 fun HomeScreen(vm: HomeViewModel, onOpenVideo: (VideoItem) -> Unit) {
     val rowStates by vm.rows.collectAsState()
     val resume = Store.history.filter { it.canResume }
+    val personalRows by vm.personal.collectAsState()
+    val historyNow = Store.history.toList()
+    val personalOn = Store.personalHome
+    LaunchedEffect(personalOn, historyNow.take(8).map { it.video.id }) {
+        vm.refreshPersonal(historyNow)
+    }
 
     val rows = ArrayList<HomeRow>()
     if (resume.isNotEmpty()) {
@@ -154,6 +206,11 @@ fun HomeScreen(vm: HomeViewModel, onOpenVideo: (VideoItem) -> Unit) {
                 progress = resume.associate { it.video.id to it.progress },
             ),
         )
+    }
+    if (personalOn) {
+        personalRows.forEach { r ->
+            if (r.items.isNotEmpty()) rows.add(HomeRow(r.id, r.title, r.items, false, emptyMap()))
+        }
     }
     rowStates.forEach { r ->
         if (r.loading || r.items.isNotEmpty()) {
@@ -178,6 +235,9 @@ private fun HomeContent(vm: HomeViewModel, rows: List<HomeRow>, onOpenVideo: (Vi
     // ---------- Fokus nach dem Zurückkehren wiederherstellen ----------
     val restoreRequester = remember { FocusRequester() }
     var focusedOnce by remember { mutableStateOf(false) }
+    var restoreTick by remember { mutableIntStateOf(0) }
+    @Suppress("UNUSED_VARIABLE")
+    val tick = restoreTick
     val firstLoadedId = rows.firstOrNull { !it.loading && it.items.isNotEmpty() }?.id
     val targetRowId = vm.lastRowId?.takeIf { id -> rows.any { it.id == id && !it.loading } } ?: firstLoadedId
     val targetCol = if (targetRowId != null && targetRowId == vm.lastRowId) vm.lastCol else 0
@@ -204,6 +264,35 @@ private fun HomeContent(vm: HomeViewModel, rows: List<HomeRow>, onOpenVideo: (Vi
         }
     }
 
+    // Kommen die Verlaufs-Reihen erst nach dem Start dazu und der Nutzer hat noch nichts angesteuert,
+    // springt der Fokus nach oben dorthin, statt auf einer allgemeinen Reihe zu bleiben.
+    val personalFirst = rows.firstOrNull { it.id.startsWith("p-") }?.id
+    LaunchedEffect(personalFirst) {
+        if (personalFirst == null || vm.personalHandled) return@LaunchedEffect
+        vm.personalHandled = true
+        if (!focusedOnce || vm.userMoved || vm.lastRowId == "resume") return@LaunchedEffect
+        vm.lastRowId = personalFirst
+        vm.lastCol = 0
+        focusedOnce = false
+        restoreTick += 1
+        val index = rows.indexOfFirst { it.id == personalFirst }
+        try {
+            vm.listState.scrollToItem(index.coerceAtLeast(0))
+        } catch (e: Exception) {
+            // egal
+        }
+        var tries = 0
+        while (!focusedOnce && tries < 25) {
+            delay(80)
+            try {
+                restoreRequester.requestFocus()
+            } catch (e: Exception) {
+                // Karte ist noch nicht im Baum
+            }
+            tries++
+        }
+    }
+
     LazyColumn(
         state = vm.listState,
         modifier = Modifier.fillMaxSize(),
@@ -216,7 +305,10 @@ private fun HomeContent(vm: HomeViewModel, rows: List<HomeRow>, onOpenVideo: (Vi
                 targetRowId = targetRowId,
                 targetCol = targetCol,
                 restoreRequester = restoreRequester,
-                onFocused = { focusedOnce = true },
+                onFocused = {
+                    if (focusedOnce) vm.userMoved = true
+                    focusedOnce = true
+                },
                 onOpen = onOpenVideo,
             )
         }

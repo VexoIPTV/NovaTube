@@ -1,5 +1,6 @@
 package app.novatube.ui
 
+import androidx.compose.foundation.lazy.LazyRow
 import app.novatube.data.CommentItem
 import org.schabi.newpipe.extractor.Page
 import kotlinx.coroutines.CancellationException
@@ -272,6 +273,8 @@ fun WatchScreen(
     var focusTick by remember { mutableIntStateOf(0) }
     var wantSeekbarFocus by remember { mutableStateOf(false) }
     var seekFocused by remember { mutableStateOf(false) }
+    var stripOpen by remember { mutableStateOf(false) }
+    var stripFocused by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf<Panel?>(null) }
     var lastPanel by remember { mutableStateOf(Panel.Quality) }
     var scrub by remember { mutableStateOf<Long?>(null) }
@@ -281,6 +284,7 @@ fun WatchScreen(
     val rootFocus = remember { FocusRequester() }
     val playFocus = remember { FocusRequester() }
     val seekFocus = remember { FocusRequester() }
+    val stripFocus = remember { FocusRequester() }
     val retryFocus = remember { FocusRequester() }
     val nextFocus = remember { FocusRequester() }
 
@@ -406,19 +410,27 @@ fun WatchScreen(
     }
 
     // Steuerung nach ein paar Sekunden ausblenden, solange das Video läuft.
-    LaunchedEffect(controlsVisible, interaction, panel, isPlaying, ended, error) {
+    LaunchedEffect(controlsVisible, interaction, panel, isPlaying, ended, error, stripOpen) {
         if (controlsVisible && panel == null && isPlaying && !ended && error == null) {
-            delay(4_500)
+            delay(if (stripOpen) 12_000L else 4_500L)
             controlsVisible = false
         }
     }
 
+    // Ohne sichtbare Steuerung gibt es auch die Reihe „Ähnliche Videos“ nicht.
+    LaunchedEffect(controlsVisible) {
+        if (!controlsVisible) {
+            stripOpen = false
+            stripFocused = false
+        }
+    }
+
     // Fokus setzen: auf die Steuerung, wenn sie sichtbar ist, sonst auf die Wurzel.
-    LaunchedEffect(controlsVisible, focusTick, loading, error != null) {
+    LaunchedEffect(controlsVisible, focusTick, loading, error != null, stripOpen) {
         if (!controlsVisible) seekFocused = false
         if (error != null || panel != null || showNext) return@LaunchedEffect
         if (controlsVisible && !loading) {
-            val target = if (wantSeekbarFocus) seekFocus else playFocus
+            val target = if (stripOpen) stripFocus else if (wantSeekbarFocus) seekFocus else playFocus
             wantSeekbarFocus = false
             target.requestWhenReady()
         } else {
@@ -554,11 +566,29 @@ fun WatchScreen(
 
         if (controlsVisible) {
             if (down) interaction += 1
+            // Nach unten von der Knopfleiste: Reihe mit ähnlichen Videos öffnen.
+            if (down && code == AKeyEvent.KEYCODE_DPAD_DOWN && !stripOpen && !seekFocused && related.isNotEmpty()) {
+                stripOpen = true
+                return true
+            }
+            // Nach oben aus der Reihe: wieder schließen.
+            if (down && code == AKeyEvent.KEYCODE_DPAD_UP && stripOpen && stripFocused) {
+                stripOpen = false
+                stripFocused = false
+                return true
+            }
             return false
         }
 
         when (code) {
-            AKeyEvent.KEYCODE_DPAD_UP, AKeyEvent.KEYCODE_DPAD_DOWN -> {
+            AKeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (down) {
+                    if (related.isNotEmpty()) stripOpen = true
+                    showControls()
+                }
+                return true
+            }
+            AKeyEvent.KEYCODE_DPAD_UP -> {
                 if (down) showControls()
                 return true
             }
@@ -667,6 +697,11 @@ fun WatchScreen(
                 video = video,
                 controller = controller,
                 hasRelated = related.isNotEmpty(),
+                related = related,
+                stripOpen = stripOpen,
+                stripFocus = stripFocus,
+                onStripFocusChange = { stripFocused = it },
+                onOpenVideo = onOpenVideo,
                 scrub = scrub,
                 playFocus = playFocus,
                 seekFocus = seekFocus,
@@ -822,6 +857,11 @@ private fun ControlsOverlay(
     video: VideoItem,
     controller: PlayerController,
     hasRelated: Boolean,
+    related: List<VideoItem>,
+    stripOpen: Boolean,
+    stripFocus: FocusRequester,
+    onStripFocusChange: (Boolean) -> Unit,
+    onOpenVideo: (VideoItem) -> Unit,
     scrub: Long?,
     playFocus: FocusRequester,
     seekFocus: FocusRequester,
@@ -845,7 +885,7 @@ private fun ControlsOverlay(
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(300.dp)
+                .height(if (stripOpen) 470.dp else 300.dp)
                 .align(Alignment.BottomCenter)
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xEB000000)))),
         )
@@ -987,6 +1027,26 @@ private fun ControlsOverlay(
                 }
                 Spacer(Modifier.width(8.dp))
                 NovaButton("Mehr", { onOpenPanel(Panel.More) })
+            }
+            if (stripOpen && related.isNotEmpty()) {
+                Spacer(Modifier.height(14.dp))
+                Text("Ähnliche Videos", style = Type.button, color = Pal.Text)
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { onStripFocusChange(it.hasFocus) },
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+                ) {
+                    itemsIndexed(related.take(20)) { index, item ->
+                        VideoCard(
+                            video = item,
+                            onClick = { onOpenVideo(item) },
+                            modifier = Modifier.width(210.dp),
+                            focusRequester = if (index == 0) stripFocus else null,
+                        )
+                    }
+                }
             }
         }
     }

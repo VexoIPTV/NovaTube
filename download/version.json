@@ -1,5 +1,5 @@
 {
-  "versionCode": 15,
-  "versionName": "1.6.1",
-  "notes": "Größerer Video-Puffer, Messwerte bei Rucklern im Fehlerprotokoll, Qualität sinkt auch wenn der Decoder nicht mitkommt"
+  "versionCode": 16,
+  "versionName": "1.6.2",
+  "notes": "Decoder-Fehler werden erkannt, protokolliert und durch einen Neuaufbau der Wiedergabe behoben"
 }

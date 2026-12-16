@@ -20,6 +20,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.common.Format
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -237,6 +239,23 @@ class PlayerController(context: Context) {
             log("Decoder: $decoderName" + if (software) " (Software, kann langsam sein)" else "")
         }
 
+        override fun onVideoCodecError(eventTime: AnalyticsListener.EventTime, videoCodecError: Exception) {
+            val text = videoCodecError.javaClass.simpleName + ": " + videoCodecError.message.orEmpty().take(100)
+            val vf = player.videoFormat
+            val line = "Decoder-Fehler bei ${vf?.height ?: 0}p ${vf?.codecs ?: "?"} (${decoderName.ifEmpty { "?" }}): $text"
+            log(line)
+            CrashLog.note("Decoder-Fehler (${video?.id ?: ""})", line)
+            recoverDecoder("Codec")
+        }
+
+        override fun onVideoInputFormatChanged(
+            eventTime: AnalyticsListener.EventTime,
+            format: Format,
+            decoderReuseEvaluation: DecoderReuseEvaluation?,
+        ) {
+            log("Bild: ${format.width}×${format.height} ${format.codecs ?: format.sampleMimeType ?: "?"}")
+        }
+
         override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
             val now = SystemClock.elapsedRealtime()
             drops.add(Pair(now, droppedFrames))
@@ -252,6 +271,22 @@ class PlayerController(context: Context) {
                 noteStall(now)
             }
         }
+    }
+
+    private var codecRecoveries = 0
+    private var lastRecoverAt = 0L
+
+    /** Baut die Wiedergabe an der aktuellen Stelle neu auf, damit ein hängender oder fehlerhafter Decoder frisch startet. */
+    private fun recoverDecoder(reason: String) {
+        val now = SystemClock.elapsedRealtime()
+        if (released || codecRecoveries >= 3 || now - lastRecoverAt < 8_000L) return
+        codecRecoveries += 1
+        lastRecoverAt = now
+        log("Decoder-Problem ($reason): Wiedergabe wird neu aufgebaut ($codecRecoveries/3)")
+        seekAt = now
+        lastQualityChange = now
+        hasPlayed = false
+        startAttempt(player.currentPosition, play = player.playWhenReady)
     }
 
     /** Hält einen längeren Ruckler mit Messwerten fest, damit sich Netz, Puffer und Decoder auseinanderhalten lassen. */
@@ -454,6 +489,7 @@ class PlayerController(context: Context) {
         loading = true
         error = null
         diagnostics.clear()
+        codecRecoveries = 0
         phase = "Videoinformationen laden …"
         loadStartedAt = SystemClock.elapsedRealtime()
         infoMs = -1L

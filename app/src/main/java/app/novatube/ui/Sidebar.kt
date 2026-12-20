@@ -1,5 +1,9 @@
 package app.novatube.ui
 
+import android.view.KeyEvent as AndroidKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -56,6 +60,8 @@ fun Sidebar(
     selected: Tab,
     onSelect: (Tab) -> Unit,
     modifier: Modifier = Modifier,
+    /** Wird bei „Rechts“ aufgerufen und bringt den Fokus in den Inhalt; true, wenn das geklappt hat. */
+    onEnterContent: () -> Boolean = { false },
 ) {
     var expanded by remember { mutableStateOf(false) }
     val width by animateDpAsState(if (expanded) 236.dp else 76.dp, tween(220), label = "sidebarWidth")
@@ -72,6 +78,13 @@ fun Sidebar(
                     1f to Color.Transparent,
                 ),
             )
+            .onPreviewKeyEvent { e ->
+                if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_DPAD_RIGHT) {
+                    onEnterContent()
+                } else {
+                    false
+                }
+            }
             .onFocusChanged { expanded = it.hasFocus }
             .padding(start = 14.dp, end = 12.dp, top = 26.dp, bottom = 26.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),

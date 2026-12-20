@@ -1,5 +1,9 @@
 package app.novatube.ui
 
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.ExperimentalComposeUiApi
 import android.os.SystemClock
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.ui.input.key.type
@@ -58,7 +62,7 @@ fun NovaRoot() {
     }
 }
 
-@OptIn(FlowPreview::class)
+@OptIn(FlowPreview::class, ExperimentalComposeUiApi::class)
 @Composable
 private fun NovaMain() {
     val activity = LocalContext.current as? Activity
@@ -175,6 +179,7 @@ private fun NovaMain() {
     // Hält man eine Pfeiltaste, kommen die Wiederholungen oft schneller, als der Fernseher die Bewegung zeichnen kann.
     // Außerhalb des Players werden sie auf etwa alle 90 ms begrenzt, damit der Fokus gleichmäßig läuft statt zu springen.
     val lastMove = remember { LongArray(1) }
+    val contentEntry = remember { FocusRequester() }
     CompositionLocalProvider(LocalOpenChannel provides { url: String -> openChannel(url) }) {
     Box(
         Modifier
@@ -198,6 +203,9 @@ private fun NovaMain() {
         when (current) {
             is Route.Main -> {
                 Box(Modifier.fillMaxSize()) {
+                    // Einstiegspunkt für „Rechts“ aus der Seitenleiste: springt in den Inhalt, am liebsten dorthin,
+                    // wo der Fokus zuletzt war.
+                    Box(Modifier.fillMaxSize().focusRequester(contentEntry).focusRestorer()) {
                     when (current.tab) {
                         Tab.Home -> HomeScreen(vm = homeVm, onOpenVideo = { openVideo(it) })
                         Tab.Search -> SearchScreen(
@@ -218,7 +226,15 @@ private fun NovaMain() {
                         Tab.History -> HistoryScreen(onOpenVideo = { openVideo(it) })
                         Tab.Settings -> SettingsScreen()
                     }
+                    }
                     Sidebar(
+                        onEnterContent = {
+                            try {
+                                contentEntry.requestFocus()
+                            } catch (e: Exception) {
+                                false
+                            }
+                        },
                         selected = current.tab,
                         onSelect = { tab ->
                             if (tab != current.tab) {

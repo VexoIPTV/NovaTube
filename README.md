@@ -3,13 +3,18 @@
 YouTube-Client nur für **Android TV** (Kotlin, Jetpack Compose, Media3/ExoPlayer, NewPipeExtractor).
 Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
 
-> **Stand (1.9.1):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
+> **Stand (2.0.0):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
 > (Startseite nach dem Verlauf, automatische Qualität, Kanal-Gruppen, Kapitel mit Vorschaubildern, Warteschlange, Fehlerprotokoll, Reihe „Ähnliche Videos“ im Player, Weiterschauen auf dem Startbildschirm, Menü bei langem OK, Profile und PIN, Kommentare, Abo-Import, Hintergrund-Wiedergabe, automatische Bildrate,
 > Handy-Fernbedienung, Auto-Update, DeArrow-Bilder).
 > Rechne mit Fehlerbehebung nach den ersten Tests auf dem Gerät.
 
 ## Funktionen
 
+- **Verbindung testen** (Einstellungen): prüft Netz, Videoserver, Tempo, IPv4/IPv6-Bindung der Stream-Adresse und die Decoder des Geräts, zeigt eine Ampel mit Empfehlung und schreibt das Ergebnis ins Fehlerprotokoll.
+- **Einrichtungs-Assistent** beim ersten Start (Aussehen, Wiedergabe, Abos vom Handy übernehmen) und **QR-Code** für die Handy-Fernbedienung in den Einstellungen.
+- **Animationen** in drei Stufen (Voll, Reduziert, Aus), dazu **Größe der Oberfläche** (90 bis 130 %), **Bildrand** gegen Overscan und „Zurück noch einmal drücken zum Beenden“.
+- **Player:** Wiederholen (Video oder Playlist), Untertitel-Stil (Größe, Hintergrund, Farbe), Tonspur wählbar (Original oder Gerätesprache), „Lautstärke angleichen“ (ab Android 9) und **HDR bevorzugen** (Test, standardmäßig aus).
+- **Automatische Tests:** 117 Tests laufen bei jedem Build mit (Logik, Import, Formate, Scroll-Berechnung).
 - **Weichere Bewegung:** Die Auswahl federt leicht, Reihen und Listen gleiten sanft und zeigen schon ein Stück der nächsten Karte, Seiten und Menüs blenden ein, die Seitenleiste klappt weich auf.
 - **Neue Videos der Abos:** Ein Hinweis oben rechts auf der Startseite und ein Zähler an „Abos“ in der Seitenleiste zeigen, was seit dem letzten Besuch der Abo-Seite erschienen ist. Es gibt keine Benachrichtigung außerhalb der App.
 - **Bild im Bild:** Im Player unter „Mehr“ verkleinert sich das Video in ein Fenster am Rand, sofern das Gerät es unterstützt (Fire TV nicht).

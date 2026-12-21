@@ -14,8 +14,8 @@ android {
         applicationId = "app.novatube.tv"
         minSdk = 23
         targetSdk = 35
-        versionCode = 22
-        versionName = "1.9.1"
+        versionCode = 23
+        versionName = "2.0.0"
     }
 
     buildTypes {
@@ -42,6 +42,11 @@ android {
     lint {
         checkReleaseBuilds = false
         abortOnError = false
+    }
+
+    // Unit-Tests laufen auf dem Build-Rechner: Android-Klassen liefern dort Standardwerte statt Fehler.
+    testOptions {
+        unitTests.isReturnDefaultValues = true
     }
 
     packaging {
@@ -94,4 +99,7 @@ dependencies {
 
     // QR-Code für die Handy-Fernbedienung (reine Java-Bibliothek)
     implementation("com.google.zxing:core:3.5.3")
+    // Tests (nur reine Logik, laufen im Build mit)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

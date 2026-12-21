@@ -11,7 +11,7 @@ import java.util.Locale
  */
 object DeviceCodecs {
 
-    private val decoders: List<MediaCodecInfo> by lazy {
+    internal val decoders: List<MediaCodecInfo> by lazy {
         try {
             MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { !it.isEncoder }
         } catch (e: Exception) {
@@ -29,7 +29,7 @@ object DeviceCodecs {
         }
     }
 
-    private fun isHardware(info: MediaCodecInfo): Boolean =
+    internal fun isHardware(info: MediaCodecInfo): Boolean =
         if (Build.VERSION.SDK_INT >= 29) {
             info.isHardwareAccelerated && !info.isSoftwareOnly
         } else {

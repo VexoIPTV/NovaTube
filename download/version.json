@@ -1,5 +1,5 @@
 {
-  "versionCode": 23,
-  "versionName": "2.0.0",
-  "notes": "Verbindung testen, Einrichtungs-Assistent mit QR-Code, Animations-Stufe, Größe und Bildrand, Wiederholen, Untertitel-Stil, Tonspur, Lautstärke angleichen, HDR (Test), automatische Tests"
+  "versionCode": 24,
+  "versionName": "2.0.1",
+  "notes": "Neuer YouTube-Baustein (NewPipe-Extractor v0.27.2) und Kotlin 2.5.0, damit der tägliche Wächter wieder bauen kann"
 }

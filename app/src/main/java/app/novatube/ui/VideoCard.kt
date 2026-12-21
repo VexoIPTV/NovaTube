@@ -33,6 +33,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.novatube.data.ChannelItem
 import app.novatube.data.Fmt
@@ -51,6 +52,7 @@ fun VideoCard(
     focusRequester: FocusRequester? = null,
     onFocusChange: (Boolean) -> Unit = {},
     badge: String? = null,
+    showAvatar: Boolean = true,
 ) {
     var focused by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -121,22 +123,58 @@ fun VideoCard(
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text(
-            shown.title,
-            style = Type.cardTitle,
-            color = Pal.Text,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            Fmt.videoMeta(video),
-            style = Type.meta,
-            color = Pal.TextDim,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        val avatar = remember(video.channelAvatar, video.channelUrl, Store.subs.size) {
+            video.channelAvatar
+                ?: video.channelUrl?.let { url ->
+                    Store.subs.firstOrNull { it.url == url }?.avatar ?: YouTubeRepo.avatarCache[url]
+                }
+        }
+        Row(verticalAlignment = Alignment.Top) {
+            if (showAvatar && video.channel.isNotBlank()) {
+                ChannelDot(avatar, video.channel)
+                Spacer(Modifier.width(8.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    shown.title,
+                    style = Type.cardTitle,
+                    color = Pal.Text,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    Fmt.videoMeta(video),
+                    style = Type.meta,
+                    color = Pal.TextDim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         if (menuOpen) VideoMenu(video, onDismiss = { menuOpen = false })
+    }
+}
+
+/** Kleines rundes Kanalbild; ohne Bild der Anfangsbuchstabe auf dunklem Grund. */
+@Composable
+fun ChannelDot(url: String?, name: String, size: Dp = 30.dp) {
+    Box(
+        Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Pal.SurfaceHi),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (url != null) {
+            Thumb(url, Modifier.fillMaxSize())
+        } else {
+            Text(
+                name.trim().take(1).uppercase(),
+                style = Type.button,
+                color = Pal.TextDim,
+            )
+        }
     }
 }
 

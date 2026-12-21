@@ -85,6 +85,10 @@ class SearchViewModel : ViewModel() {
     var searched by mutableStateOf(false)
     var suggestions by mutableStateOf<List<String>>(emptyList())
 
+    /** Zähler: die Mikrofontaste der Fernbedienung zählt hoch, die Suche startet dann die Spracheingabe. */
+    var voiceRequest by mutableStateOf(0)
+    var voiceHandled = 0
+
     val gridState = LazyGridState()
     var lastIndex: Int = 0
 
@@ -189,6 +193,19 @@ fun SearchScreen(
             ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
             ?.firstOrNull()
         if (result.resultCode == Activity.RESULT_OK && !spoken.isNullOrBlank()) vm.submit(spoken)
+    }
+
+    LaunchedEffect(vm.voiceRequest) {
+        if (vm.voiceRequest != vm.voiceHandled) {
+            vm.voiceHandled = vm.voiceRequest
+            if (voiceAvailable) {
+                try {
+                    voiceLauncher.launch(voiceIntent)
+                } catch (e: Exception) {
+                    // Spracherkennung lässt sich nicht starten
+                }
+            }
+        }
     }
 
     LaunchedEffect(Unit) {

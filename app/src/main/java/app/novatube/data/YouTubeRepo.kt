@@ -79,7 +79,17 @@ object YouTubeRepo {
         return (enough ?: known.maxByOrNull { it.width })?.url
     }
 
-    private fun StreamInfoItem.toVideo(): VideoItem = VideoItem(
+    /** Kanalbilder, die beim Laden von Listen aufgefallen sind; füllt Karten, deren Quelle keins liefert. */
+    val avatarCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun StreamInfoItem.toVideo(): VideoItem {
+        val avatar = uploaderAvatars.pick(64)
+        val channel = uploaderUrl
+        if (avatar != null && channel != null) avatarCache[channel] = avatar
+        return toVideo(avatar)
+    }
+
+    private fun StreamInfoItem.toVideo(avatar: String?): VideoItem = VideoItem(
         url = url,
         id = videoIdOf(url),
         title = name ?: "",
@@ -91,6 +101,7 @@ object YouTubeRepo {
         uploaded = textualUploadDate,
         isLive = streamType == StreamType.LIVE_STREAM,
         isShort = isShortFormContent,
+        channelAvatar = avatar,
     )
 
     private fun ChannelInfoItem.toChannel(): ChannelItem = ChannelItem(

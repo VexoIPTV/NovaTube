@@ -1,6 +1,7 @@
 package app.novatube.ui
 
 import androidx.compose.material3.MaterialTheme
+import app.novatube.data.Store
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -10,10 +11,21 @@ import androidx.compose.ui.unit.sp
 
 /** Farbpalette im Stil von YouTube TV: fast schwarz, Rot als Akzent, Weiß für den Fokus. */
 object Pal {
-    val Bg = Color(0xFF0F0F0F)
-    val Surface = Color(0xFF212121)
-    val SurfaceHi = Color(0xFF2F2F2F)
-    val Accent = Color(0xFFFF0000)
+    /** Namen der wählbaren Akzentfarben, in der Reihenfolge von [Store.accentTheme]. */
+    val accentNames = listOf("Rot", "Blau", "Grün", "Orange", "Violett")
+    private val accents = listOf(
+        Color(0xFFFF0000),
+        Color(0xFF3EA6FF),
+        Color(0xFF2BA640),
+        Color(0xFFFF8A00),
+        Color(0xFFA56BFF),
+    )
+
+    // Alles hier liest Compose-Zustand aus dem Store: ändert man das Thema, zeichnet sich die Oberfläche neu.
+    val Bg: Color get() = if (Store.oledBlack) Color(0xFF000000) else Color(0xFF0F0F0F)
+    val Surface: Color get() = if (Store.oledBlack) Color(0xFF161616) else Color(0xFF212121)
+    val SurfaceHi: Color get() = if (Store.oledBlack) Color(0xFF282828) else Color(0xFF2F2F2F)
+    val Accent: Color get() = accents[Store.accentTheme.coerceIn(0, accents.size - 1)]
     val AccentSoft = Color(0xFFFFFFFF)
     val Text = Color(0xFFF1F1F1)
     val TextDim = Color(0xFFAAAAAA)

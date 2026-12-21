@@ -17,6 +17,8 @@ data class VideoItem(
     val uploaded: String?,
     val isLive: Boolean,
     val isShort: Boolean,
+    /** Kanalbild, wenn die Quelle es mitliefert (Suche und Empfehlungen ja, RSS nein). */
+    val channelAvatar: String? = null,
 ) : Entry
 
 data class ChannelItem(

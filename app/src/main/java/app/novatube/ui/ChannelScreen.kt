@@ -237,6 +237,7 @@ fun ChannelScreen(
                             modifier = Modifier.fillMaxWidth(),
                             focusRequester = focusMod,
                             onFocusChange = onFocus,
+                            showAvatar = false,
                         )
                         is PlaylistItem -> PlaylistCardView(
                             title = entry.name,

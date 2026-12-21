@@ -465,6 +465,22 @@ fun SettingsScreen() {
         }
         item {
             SettingRow(
+                title = "Akzentfarbe",
+                subtitle = "Farbe für Fortschrittsbalken, Markierungen und Auswahl.",
+                value = Pal.accentNames[Store.accentTheme.coerceIn(0, Pal.accentNames.size - 1)],
+                onClick = { Store.setAccentTheme((Store.accentTheme + 1) % Pal.accentNames.size) },
+            )
+        }
+        item {
+            SettingRow(
+                title = "Reines Schwarz",
+                subtitle = "Tiefschwarzer Hintergrund, schöner auf OLED-Fernsehern.",
+                value = if (Store.oledBlack) "An" else "Aus",
+                onClick = { Store.setOledBlack(!Store.oledBlack) },
+            )
+        }
+        item {
+            SettingRow(
                 title = "Startseite nach meinem Verlauf",
                 subtitle = "Zeigt oben „Für dich“, Neues von Kanälen, die du oft schaust, und Vorschläge zu den letzten Videos. Der Verlauf bleibt auf dem Gerät.",
                 value = if (Store.personalHome) "An" else "Aus",

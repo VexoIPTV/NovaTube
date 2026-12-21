@@ -104,6 +104,8 @@ object Store {
     private val watchedModePref = IntPref("watchedMode", 0)
     private val watchNextPref = BoolPref("watchNext", true)
     private val personalHomePref = BoolPref("personalHome", true)
+    private val accentPref = IntPref("accentTheme", 0)
+    private val oledPref = BoolPref("oledBlack", false)
     private val autoQualityPref = BoolPref("autoQuality", true)
     private val remotePref = BoolPref("remoteEnabled", false, device = true)
     private val remotePinPref = StringPref("remotePin", "", device = true)
@@ -133,6 +135,20 @@ object Store {
 
     fun setPersonalHome(value: Boolean) {
         personalHomePref.value = value
+    }
+
+    /** Akzentfarbe: 0 Rot, 1 Blau, 2 Grün, 3 Orange, 4 Violett. */
+    val accentTheme: Int get() = accentPref.value
+
+    fun setAccentTheme(value: Int) {
+        accentPref.value = value
+    }
+
+    /** Reines Schwarz als Hintergrund (spart bei OLED-Fernsehern Strom, mehr Kontrast). */
+    val oledBlack: Boolean get() = oledPref.value
+
+    fun setOledBlack(value: Boolean) {
+        oledPref.value = value
     }
 
     /** Angefangene Videos auf dem Startbildschirm von Android TV zeigen. */
@@ -698,6 +714,7 @@ object Store {
         o.put("up", v.uploaded ?: "")
         o.put("live", v.isLive)
         o.put("short", v.isShort)
+        v.channelAvatar?.let { o.put("ava", it) }
         return o
     }
 
@@ -713,5 +730,6 @@ object Store {
         uploaded = o.optString("up").ifBlank { null },
         isLive = o.optBoolean("live", false),
         isShort = o.optBoolean("short", false),
+        channelAvatar = o.optString("ava").ifBlank { null },
     )
 }

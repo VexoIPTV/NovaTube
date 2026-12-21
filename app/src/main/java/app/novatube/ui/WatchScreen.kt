@@ -526,6 +526,27 @@ fun WatchScreen(
                 }
                 return true
             }
+            AKeyEvent.KEYCODE_MEDIA_STOP -> {
+                if (down) {
+                    controller.pause()
+                    showControls()
+                }
+                return true
+            }
+            AKeyEvent.KEYCODE_MEDIA_SKIP_FORWARD -> {
+                if (down) {
+                    showControls(toSeekbar = true)
+                    scrubBy(30_000L)
+                }
+                return true
+            }
+            AKeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD -> {
+                if (down) {
+                    showControls(toSeekbar = true)
+                    scrubBy(-30_000L)
+                }
+                return true
+            }
             AKeyEvent.KEYCODE_MEDIA_FAST_FORWARD, AKeyEvent.KEYCODE_MEDIA_STEP_FORWARD -> {
                 if (down) {
                     showControls(toSeekbar = true)

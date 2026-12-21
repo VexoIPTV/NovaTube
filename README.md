@@ -3,13 +3,16 @@
 YouTube-Client nur für **Android TV** (Kotlin, Jetpack Compose, Media3/ExoPlayer, NewPipeExtractor).
 Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
 
-> **Stand (1.7.0):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
+> **Stand (1.8.0):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
 > (Startseite nach dem Verlauf, automatische Qualität, Kanal-Gruppen, Kapitel mit Vorschaubildern, Warteschlange, Fehlerprotokoll, Reihe „Ähnliche Videos“ im Player, Weiterschauen auf dem Startbildschirm, Menü bei langem OK, Profile und PIN, Kommentare, Abo-Import, Hintergrund-Wiedergabe, automatische Bildrate,
 > Handy-Fernbedienung, Auto-Update, DeArrow-Bilder).
 > Rechne mit Fehlerbehebung nach den ersten Tests auf dem Gerät.
 
 ## Funktionen
 
+- **Kanalbilder in den Karten:** Jede Videokarte zeigt links unter dem Bild das runde Kanalbild (ohne Bild der Anfangsbuchstabe).
+- **Farben:** In den Einstellungen sind Akzentfarbe (Rot, Blau, Grün, Orange, Violett) und reines Schwarz für OLED-Fernseher wählbar.
+- **Sprachsuche per Mikrofontaste:** Kommt die Taste der Fernbedienung bei der App an, öffnet sie die Suche mit Spracheingabe. Dazu mehr Medientasten (Stopp, 30 Sekunden vor und zurück).
 - **Position merken:** Aus Video, Kanal oder Playlist zurück landet man wieder an derselben Stelle (Scrollposition und Auswahl).
 - **Große Vorschau oben auf Start:** Bild, Titel und Infos des Videos, das gerade ausgewählt ist. Dazu Schimmer-Platzhalter und weiche Übergänge.
 - **Startseite nach deinem Verlauf:** oben „Für dich“ (passt zu mehreren der zuletzt gesehenen Videos), „Neu von Kanälen, die du oft schaust“ und „Weil du … geschaut hast“. Rechnet nur auf dem Gerät, in den Einstellungen abschaltbar.

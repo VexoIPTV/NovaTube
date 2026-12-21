@@ -245,6 +245,18 @@ private fun NovaMain() {
             .onPreviewKeyEvent { e ->
                 if (current is Route.Watch || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val code = e.nativeKeyEvent.keyCode
+                // Mikrofon- oder Suchtaste der Fernbedienung (wenn sie bei der App ankommt): Suche mit Spracheingabe.
+                if ((code == AndroidKeyEvent.KEYCODE_SEARCH || code == AndroidKeyEvent.KEYCODE_VOICE_ASSIST) &&
+                    e.nativeKeyEvent.repeatCount == 0
+                ) {
+                    val onSearch = (current as? Route.Main)?.tab == Tab.Search
+                    if (!onSearch) {
+                        stack.clear()
+                        stack.add(Route.Main(Tab.Search))
+                    }
+                    searchVm.voiceRequest += 1
+                    return@onPreviewKeyEvent true
+                }
                 val arrow = code == AndroidKeyEvent.KEYCODE_DPAD_UP || code == AndroidKeyEvent.KEYCODE_DPAD_DOWN ||
                     code == AndroidKeyEvent.KEYCODE_DPAD_LEFT || code == AndroidKeyEvent.KEYCODE_DPAD_RIGHT
                 if (!arrow) return@onPreviewKeyEvent false

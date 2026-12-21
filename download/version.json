@@ -1,5 +1,5 @@
 {
-  "versionCode": 19,
-  "versionName": "1.7.0",
-  "notes": "Position und Auswahl bleiben beim Zurückgehen erhalten, große Vorschau oben auf Start, Schimmer-Platzhalter, weiche Übergänge"
+  "versionCode": 20,
+  "versionName": "1.8.0",
+  "notes": "Kanalbilder in den Karten, Akzentfarbe und reines Schwarz wählbar, Mikrofontaste startet die Sprachsuche, mehr Medientasten"
 }

@@ -66,10 +66,12 @@ fun NovaDialog(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        // Ein Dialog ist ein eigenes Fenster und bekommt von Compose wieder die Gerätedichte: Größe der Oberfläche neu setzen.
+        ProvideUiScale {
         CompositionLocalProvider(LocalFocusMemory provides null) {
-        // Weiches Öffnen: Hintergrund blendet ein, das Fenster wächst leicht heran.
-        val appear = remember { Animatable(0f) }
-        LaunchedEffect(Unit) { appear.animateTo(1f, tween(280, easing = Motion.decelerate)) }
+        // Weiches Öffnen: Hintergrund blendet ein, das Fenster wächst leicht heran (bei „Aus“ sofort da).
+        val appear = remember { Animatable(if (Motion.enabled) 0f else 1f) }
+        LaunchedEffect(Unit) { appear.animateTo(1f, Motion.tween(280, Motion.decelerate)) }
         Box(
             Modifier
                 .fillMaxSize()
@@ -83,10 +85,11 @@ fun NovaDialog(
             Column(
                 Modifier
                     .graphicsLayer {
-                        val k = 0.94f + 0.06f * appear.value
+                        // Heranwachsen und Aufsteigen nur bei „Voll“, sonst blendet das Fenster nur ein.
+                        val k = if (Motion.rise) 0.94f + 0.06f * appear.value else 1f
                         scaleX = k
                         scaleY = k
-                        translationY = (1f - appear.value) * 16.dp.toPx()
+                        translationY = if (Motion.rise) (1f - appear.value) * 16.dp.toPx() else 0f
                     }
                     .width(width)
                     .heightIn(max = 600.dp)
@@ -104,6 +107,7 @@ fun NovaDialog(
                     content()
                 }
             }
+        }
         }
         }
     }

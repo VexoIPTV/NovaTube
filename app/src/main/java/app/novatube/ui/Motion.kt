@@ -1,16 +1,37 @@
 package app.novatube.ui
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring as composeSpring
+import androidx.compose.animation.core.tween as composeTween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import app.novatube.data.Store
 
-/** Gemeinsame Bewegungswerte: weiche Kurven statt harter Schritte. */
+/** Stufe der Animationen (Einstellung „Animationen“). */
+enum class MotionLevel { Full, Reduced, Off }
+
+/**
+ * Gemeinsame Bewegungswerte: weiche Kurven statt harter Schritte.
+ * Alles hier richtet sich nach der Animations-Stufe aus den Einstellungen:
+ * Voll = weiche Übergänge, Reduziert = kürzer und ohne Federn, Aus = alles sofort.
+ */
 object Motion {
     /** Schnell los, lang auslaufend: für alles, was ins Bild kommt. */
     val decelerate = CubicBezierEasing(0.2f, 0f, 0f, 1f)
@@ -18,11 +39,120 @@ object Motion {
     /** Sanft anlaufend: für alles, was das Bild verlässt. */
     val accelerate = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
 
+    // ---------- Stufe ----------
+
+    /** Aktuelle Stufe. Liest Compose-Zustand: Wer das beim Komponieren oder Zeichnen liest, passt sich beim Umstellen an. */
+    val level: MotionLevel
+        get() = when (UiTuning.motionLevel(Store.motionLevel)) {
+            UiTuning.MOTION_REDUCED -> MotionLevel.Reduced
+            UiTuning.MOTION_OFF -> MotionLevel.Off
+            else -> MotionLevel.Full
+        }
+
+    /** Es wird überhaupt animiert (Voll oder Reduziert). */
+    val enabled: Boolean get() = level != MotionLevel.Off
+
+    /** Volle Animationen mit Federn, Aufsteigen und Schimmer. */
+    val full: Boolean get() = level == MotionLevel.Full
+
+    /** Eingeblendete Flächen steigen leicht auf und Fenster wachsen heran (nur bei „Voll“). */
+    val rise: Boolean get() = full
+
+    /** Ladeplatzhalter schimmern (nur bei „Voll“). */
+    val shimmer: Boolean get() = full
+
+    /** Schatten unter fokussierten Karten (bei „Aus“ weggelassen, das spart Zeichenarbeit). */
+    val shadows: Boolean get() = enabled
+
+    /** Dauer in Millisekunden je Stufe (Voll unverändert, Reduziert etwa halb, Aus 0). */
+    fun duration(ms: Int): Int = UiTuning.scaledDuration(Store.motionLevel, ms)
+
+    // ---------- Bausteine ----------
+
+    /** Zeitverlauf je Stufe: Voll wie angegeben, Reduziert etwa halb so lang, Aus springt sofort. */
+    fun <T> tween(
+        ms: Int,
+        easing: Easing = FastOutSlowInEasing,
+        delayMs: Int = 0,
+    ): FiniteAnimationSpec<T> = when (level) {
+        MotionLevel.Full -> composeTween(ms, delayMs, easing)
+        MotionLevel.Reduced -> composeTween(duration(ms), duration(delayMs), easing)
+        MotionLevel.Off -> snap()
+    }
+
+    /** Wie [tween], aber bei „Aus“ ohne Animation (null), zum Beispiel für `animateItem`. */
+    fun <T> tweenOrNull(
+        ms: Int,
+        easing: Easing = FastOutSlowInEasing,
+        delayMs: Int = 0,
+    ): FiniteAnimationSpec<T>? = if (enabled) tween(ms, easing, delayMs) else null
+
+    /** Feder je Stufe: Voll wie angegeben, Reduziert ohne Überschwingen und etwas straffer, Aus springt sofort. */
+    fun <T> spring(dampingRatio: Float, stiffness: Float): FiniteAnimationSpec<T> = when (level) {
+        MotionLevel.Full -> composeSpring(dampingRatio = dampingRatio, stiffness = stiffness)
+        MotionLevel.Reduced -> composeSpring(dampingRatio = maxOf(dampingRatio, 1f), stiffness = stiffness * 1.5f)
+        MotionLevel.Off -> snap()
+    }
+
     /** Scrollen beim Wechseln des Fokus: ohne Nachschwingen, aber deutlich weicher als der Standard. */
-    val scroll: AnimationSpec<Float> = spring(dampingRatio = 1f, stiffness = 340f)
+    val scroll: AnimationSpec<Float> get() = spring(dampingRatio = 1f, stiffness = 340f)
 
     /** Auswahl-Vergrößerung: ein ganz kleines Nachfedern lässt Karten lebendig wirken. */
-    val focusScale: AnimationSpec<Float> = spring(dampingRatio = 0.62f, stiffness = 480f)
+    val focusScale: AnimationSpec<Float> get() = spring(dampingRatio = 0.62f, stiffness = 480f)
+
+    // ---------- Ein- und Ausblenden ----------
+
+    /** Steuerleiste im Player erscheint. */
+    fun controlsEnter(): EnterTransition = when (level) {
+        MotionLevel.Full ->
+            fadeIn(composeTween(240, easing = decelerate)) +
+                slideInVertically(composeTween(340, easing = decelerate)) { it / 14 }
+        MotionLevel.Reduced -> fadeIn(composeTween(120, easing = decelerate))
+        MotionLevel.Off -> EnterTransition.None
+    }
+
+    /** Steuerleiste im Player verschwindet. */
+    fun controlsExit(): ExitTransition = when (level) {
+        MotionLevel.Full ->
+            fadeOut(composeTween(200)) +
+                slideOutVertically(composeTween(240, easing = accelerate)) { it / 18 }
+        MotionLevel.Reduced -> fadeOut(composeTween(100))
+        MotionLevel.Off -> ExitTransition.None
+    }
+
+    /** Seitenmenü im Player erscheint. */
+    fun panelEnter(): EnterTransition = when (level) {
+        MotionLevel.Full ->
+            slideInHorizontally(composeTween(340, easing = decelerate)) { it / 2 } +
+                fadeIn(composeTween(260, easing = decelerate))
+        MotionLevel.Reduced -> fadeIn(composeTween(130, easing = decelerate))
+        MotionLevel.Off -> EnterTransition.None
+    }
+
+    /** Seitenmenü im Player verschwindet. */
+    fun panelExit(): ExitTransition = when (level) {
+        MotionLevel.Full ->
+            slideOutHorizontally(composeTween(240, easing = accelerate)) { it / 2 } +
+                fadeOut(composeTween(200))
+        MotionLevel.Reduced -> fadeOut(composeTween(100))
+        MotionLevel.Off -> ExitTransition.None
+    }
+
+    /** Kleiner Hinweis am unteren Rand erscheint. */
+    fun hintEnter(): EnterTransition = when (level) {
+        MotionLevel.Full ->
+            fadeIn(composeTween(220, easing = decelerate)) +
+                slideInVertically(composeTween(300, easing = decelerate)) { it / 2 }
+        MotionLevel.Reduced -> fadeIn(composeTween(110, easing = decelerate))
+        MotionLevel.Off -> EnterTransition.None
+    }
+
+    /** Kleiner Hinweis am unteren Rand verschwindet. */
+    fun hintExit(): ExitTransition = when (level) {
+        MotionLevel.Full -> fadeOut(composeTween(260))
+        MotionLevel.Reduced -> fadeOut(composeTween(130))
+        MotionLevel.Off -> ExitTransition.None
+    }
 }
 
 /**
@@ -54,7 +184,9 @@ class TvScrollSpec(
 @Composable
 fun rememberTvScrollSpec(lead: Dp, peek: Dp): BringIntoViewSpec {
     val density = LocalDensity.current
-    return remember(density.density, lead, peek) {
+    // Bei „Aus“ springt das Scrollen ohne Animation, bei „Reduziert“ gleitet es straffer.
+    val level = Motion.level
+    return remember(density.density, lead, peek, level) {
         TvScrollSpec(with(density) { lead.toPx() }, with(density) { peek.toPx() }, Motion.scroll)
     }
 }

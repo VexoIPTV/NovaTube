@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -69,14 +71,14 @@ fun Sidebar(
     var expanded by remember { mutableStateOf(false) }
     val width by animateDpAsState(
         if (expanded) 236.dp else 76.dp,
-        spring(dampingRatio = 0.9f, stiffness = 420f),
+        Motion.spring(dampingRatio = 0.9f, stiffness = 420f),
         label = "sidebarWidth",
     )
-    val backdrop by animateFloatAsState(if (expanded) 1f else 0f, tween(260, easing = Motion.decelerate), label = "sidebarBackdrop")
+    val backdrop by animateFloatAsState(if (expanded) 1f else 0f, Motion.tween(260, Motion.decelerate), label = "sidebarBackdrop")
 
     val brandAlpha by animateFloatAsState(
         if (expanded) 1f else 0f,
-        tween(if (expanded) 220 else 80, delayMillis = if (expanded) 70 else 0),
+        Motion.tween(if (expanded) 220 else 80, delayMs = if (expanded) 70 else 0),
         label = "sidebarBrand",
     )
 
@@ -99,6 +101,9 @@ fun Sidebar(
                 }
             }
             .onFocusChanged { expanded = it.hasFocus }
+            // Bei sehr großer Oberfläche auf kleiner Bildhöhe würden die unteren Einträge abgeschnitten: dann scrollbar.
+            // Passt alles auf den Bildschirm, ändert das nichts.
+            .verticalScroll(rememberScrollState())
             .padding(start = 14.dp, end = 12.dp, top = 26.dp, bottom = 26.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -164,7 +169,7 @@ private fun SidebarItem(
                 selected -> Color(0x26FFFFFF)
                 else -> Color.Transparent
             },
-            tween(140),
+            Motion.tween(140),
             label = "sidebarItemBg",
         )
         val fg = when {
@@ -182,7 +187,7 @@ private fun SidebarItem(
             val fresh = if (tab == Tab.Subs) NewSubs.count else 0
             val labelAlpha by animateFloatAsState(
                 if (expanded) 1f else 0f,
-                tween(if (expanded) 220 else 80, delayMillis = if (expanded) 70 else 0),
+                Motion.tween(if (expanded) 220 else 80, delayMs = if (expanded) 70 else 0),
                 label = "sidebarLabel",
             )
             Box {

@@ -343,7 +343,7 @@ private fun HomeContent(vm: HomeViewModel, rows: List<HomeRow>, onOpenVideo: (Vi
                     onHero = { heroTarget = it },
                     onOpen = onOpenVideo,
                     // Neu dazukommende Reihen blenden ein, statt hereinzuspringen.
-                    modifier = Modifier.animateItem(fadeInSpec = tween(360, easing = Motion.decelerate), placementSpec = null, fadeOutSpec = null),
+                    modifier = Modifier.animateItem(fadeInSpec = Motion.tweenOrNull(360, Motion.decelerate), placementSpec = null, fadeOutSpec = null),
                 )
             }
         }
@@ -384,7 +384,7 @@ private fun HeroHeader(hero: VideoItem?) {
     ) {
         Crossfade(
             targetState = hero?.thumbnail,
-            animationSpec = tween(400),
+            animationSpec = Motion.tween(400),
             label = "heroImage",
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -420,7 +420,7 @@ private fun HeroHeader(hero: VideoItem?) {
         }
         Crossfade(
             targetState = hero,
-            animationSpec = tween(220),
+            animationSpec = Motion.tween(220),
             label = "heroText",
             modifier = Modifier.fillMaxSize(),
         ) { video ->

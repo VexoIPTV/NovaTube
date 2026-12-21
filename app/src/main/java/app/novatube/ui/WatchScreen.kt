@@ -738,10 +738,8 @@ fun WatchScreen(
 
         AnimatedVisibility(
             visible = controlsVisible && error == null && !showNext && !loading,
-            enter = fadeIn(tween(240, easing = Motion.decelerate)) +
-                slideInVertically(tween(340, easing = Motion.decelerate)) { it / 14 },
-            exit = fadeOut(tween(200)) +
-                slideOutVertically(tween(240, easing = Motion.accelerate)) { it / 18 },
+            enter = Motion.controlsEnter(),
+            exit = Motion.controlsExit(),
         ) {
             ControlsOverlay(
                 video = video,
@@ -783,10 +781,8 @@ fun WatchScreen(
         AnimatedVisibility(
             visible = panel != null,
             modifier = Modifier.align(Alignment.CenterEnd),
-            enter = slideInHorizontally(tween(340, easing = Motion.decelerate)) { it / 2 } +
-                fadeIn(tween(260, easing = Motion.decelerate)),
-            exit = slideOutHorizontally(tween(240, easing = Motion.accelerate)) { it / 2 } +
-                fadeOut(tween(200)),
+            enter = Motion.panelEnter(),
+            exit = Motion.panelExit(),
         ) {
             SidePanel(
                 kind = lastPanel,

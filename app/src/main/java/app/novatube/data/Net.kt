@@ -50,6 +50,14 @@ object Net {
             .build()
     }
 
+    /**
+     * Wirft alle geparkten Verbindungen weg. Nach einem WLAN-Aussetzer oder Standby sind sie oft tot
+     * und lassen jede neue Anfrage bis zur Zeitgrenze hängen. Alle Clients teilen sich denselben Pool.
+     */
+    fun resetConnections() {
+        client.connectionPool.evictAll()
+    }
+
     /** Client für den Schnelltest der Streams (kurze Gesamtzeit). */
     val probeClient: OkHttpClient by lazy {
         client.newBuilder()

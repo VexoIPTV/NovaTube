@@ -27,7 +27,7 @@ object StreamProbe {
 
     class ProbeResult(val mode: YoutubeDataSource.Mode, val code: Int, val millis: Long, val error: String?) {
         val ok: Boolean get() = code == 200 || code == 206
-        val text: String get() = if (error != null) "${mode.label} Fehler" else "${mode.label} $code"
+        val text: String get() = if (error != null) "${mode.label} Fehler ($error)" else "${mode.label} $code"
     }
 
     suspend fun probe(url: String, mode: YoutubeDataSource.Mode): ProbeResult {

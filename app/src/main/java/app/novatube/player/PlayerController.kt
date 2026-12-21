@@ -40,6 +40,7 @@ import app.novatube.data.SponsorBlock
 import app.novatube.data.Store
 import app.novatube.data.StreamUrlInfo
 import app.novatube.data.VideoItem
+import app.novatube.data.Net
 import app.novatube.data.YouTubeRepo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -510,18 +511,19 @@ class PlayerController(context: Context) {
     // ---------- Laden ----------
 
     /** Lädt das Video und startet die Wiedergabe. [fresh] holt die Stream-Adressen neu von YouTube. */
-    suspend fun load(item: VideoItem, fresh: Boolean = false, resumeAt: Long = -1L) {
+    suspend fun load(item: VideoItem, fresh: Boolean = false, resumeAt: Long = -1L, afterReset: Boolean = false) {
         val token = ++loadToken
         video = item
         loading = true
         error = null
-        if (resumeAt < 0L) {
+        if (resumeAt < 0L && !afterReset) {
             // Neues Video (nicht nur frische Adressen mitten in der Wiedergabe): Protokoll und Zähler zurücksetzen.
             diagnostics.clear()
             codecRecoveries = 0
             refreshCount = 0
             refreshing = false
             lockHeight = 0
+            lastConnRecoveryAt = 0L
         }
         phase = "Videoinformationen laden …"
         loadStartedAt = SystemClock.elapsedRealtime()
@@ -580,6 +582,21 @@ class PlayerController(context: Context) {
         probeMs = SystemClock.elapsedRealtime() - probeStart
         if (token != loadToken) return
 
+        // Gar keine Antwort vom Videoserver: Meist sind die geparkten Verbindungen tot oder die
+        // zwischengespeicherte Adresse ist unbrauchbar. Einmal alles neu aufbauen, statt sechs
+        // Versuche mit derselben Adresse nacheinander in die Zeitgrenze laufen zu lassen.
+        if (probeNoConnection && canRecoverConnection()) {
+            lastConnRecoveryAt = SystemClock.elapsedRealtime()
+            log("Keine Antwort vom Videoserver: Verbindungen zurücksetzen, frische Adressen holen")
+            phase = "Verbindung wird neu aufgebaut …"
+            Net.resetConnections()
+            YouTubeRepo.forget(item.url)
+            delay(700L)
+            if (token != loadToken) return
+            load(item, fresh = true, resumeAt = resumeAt, afterReset = true)
+            return
+        }
+
         attempts = buildAttempts(p, preferred)
         if (attempts.isEmpty()) {
             loading = false
@@ -613,6 +630,7 @@ class PlayerController(context: Context) {
 
     /** Testet Video und Ton der Wunschqualität mit allen Anfrage-Arten und liefert die, die klappen. */
     private suspend fun probeModes(p: PlaybackPlan, preferred: QualityOption?): List<YoutubeDataSource.Mode> {
+        probeNoConnection = false
         val audio = p.audio
         if (p.isLive || preferred == null || audio == null) return emptyList()
         val videoUrl = preferred.stream.content
@@ -626,11 +644,14 @@ class PlayerController(context: Context) {
         }
         if (result == null) {
             log("Schnelltest: keine Antwort innerhalb von 7 s")
+            probeNoConnection = true
             return emptyList()
         }
         val (video, sound) = result
         log("Test ${preferred.label}: " + video.joinToString(" · ") { "${it.text} (${it.millis} ms)" })
         log("Test Ton: " + sound.joinToString(" · ") { "${it.text} (${it.millis} ms)" })
+        // Kam von keiner Anfrage überhaupt eine HTTP-Antwort, liegt es an der Verbindung, nicht an YouTube.
+        probeNoConnection = (video + sound).all { it.error != null }
         return YoutubeDataSource.modesFor(videoUrl).filter { mode ->
             video.any { it.mode == mode && it.ok } && sound.any { it.mode == mode && it.ok }
         }
@@ -793,6 +814,16 @@ class PlayerController(context: Context) {
 
     private var refreshCount = 0
     private var lastRefreshAt = 0L
+
+    /** Wann zuletzt die Verbindungen zurückgesetzt wurden (0 = noch nie bei diesem Video). */
+    private var lastConnRecoveryAt = 0L
+
+    /** Der Schnelltest hat von keiner Anfrage eine HTTP-Antwort bekommen (nur Verbindungsfehler). */
+    private var probeNoConnection = false
+
+    /** Höchstens ein Zurücksetzen pro Minute, damit ein echter Ausfall nicht in einer Schleife endet. */
+    private fun canRecoverConnection(): Boolean =
+        lastConnRecoveryAt == 0L || SystemClock.elapsedRealtime() - lastConnRecoveryAt > 60_000L
     private var refreshing = false
     private var lockHeight = 0
 
@@ -808,7 +839,7 @@ class PlayerController(context: Context) {
         hasPlayed = false
         stalls.clear()
         stallStart = 0L
-        log("$why: hole frische Stream-Adressen ($refreshCount/3) bei ${position / 1000} s")
+        log("$why: hole frische Stream-Adressen" + (if (refreshCount > 0) " ($refreshCount/3)" else "") + " bei ${position / 1000} s")
         if (refreshCount == 1) {
             CrashLog.note("Stream abgelehnt mitten im Video (${item.id})", diagnostics.joinToString("\n"))
         }
@@ -829,6 +860,17 @@ class PlayerController(context: Context) {
                 refreshStreams(position, "HTTP ${http.responseCode}")
                 return
             }
+        }
+        val noConnection = e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+        if (noConnection && canRecoverConnection() && video != null &&
+            attempts.getOrNull(attemptIndex)?.tech != "HLS"
+        ) {
+            // Gleiche Hilfe wie im Schnelltest: Verbindungen verwerfen und mit frischen Adressen weitermachen.
+            lastConnRecoveryAt = SystemClock.elapsedRealtime()
+            Net.resetConnections()
+            refreshStreams(position, "Keine Verbindung")
+            return
         }
         if (attemptIndex + 1 < attempts.size) {
             attemptIndex += 1

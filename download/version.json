@@ -1,5 +1,5 @@
 {
-  "versionCode": 24,
-  "versionName": "2.0.1",
-  "notes": "Neuer YouTube-Baustein (NewPipe-Extractor v0.27.2) und Kotlin 2.5.0, damit der tägliche Wächter wieder bauen kann"
+  "versionCode": 25,
+  "versionName": "2.0.2",
+  "notes": "Wenn der Videoserver nicht antwortet, baut der Player die Verbindung einmal neu auf und holt frische Adressen, statt lange zu hängen"
 }

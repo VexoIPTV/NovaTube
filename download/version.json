@@ -1,5 +1,5 @@
 {
-  "versionCode": 21,
-  "versionName": "1.9.0",
-  "notes": "Hinweis auf neue Videos der Abos (Startseite und Seitenleiste), Bild im Bild (Mehr-Menü im Player)"
+  "versionCode": 22,
+  "versionName": "1.9.1",
+  "notes": "Weichere Animationen: federnde Auswahl, sanftes Scrollen, Einblenden beim Seitenwechsel, Seitenleiste und Menüs"
 }

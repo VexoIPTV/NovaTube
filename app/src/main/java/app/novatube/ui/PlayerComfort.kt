@@ -235,8 +235,8 @@ fun LazyListScope.playerComfortSettingItems() {
         HdrSupport.init(context)
         val capable = HdrSupport.displayCapable()
         SettingRow(
-            title = "HDR bevorzugen, wenn der Fernseher es kann",
-            subtitle = "Spielt HDR-Videos ab 1080p in HDR, wenn Fernseher und Gerät es können. Sonst läuft alles wie bisher in SDR." +
+            title = "HDR bevorzugen (Test)",
+            subtitle = "Spielt HDR-Videos ab 1080p in HDR, wenn Fernseher und Gerät es können. Neu und noch nicht am Fernseher erprobt, darum aus. Sonst läuft alles in SDR." +
                 if (capable) "" else " Der Fernseher meldet gerade kein HDR, die Einstellung hat dann keine Wirkung.",
             value = if (Store.preferHdr) "An" else "Aus",
             onClick = { Store.setPreferHdr(!Store.preferHdr) },

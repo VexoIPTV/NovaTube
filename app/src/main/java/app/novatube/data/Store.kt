@@ -324,7 +324,7 @@ object Store {
     private val subtitleColorPref = IntPref("subtitleColor", 0)
     private val audioTrackPref = IntPref("audioTrackPreference", 0)
     private val loudnessPref = BoolPref("loudnessEq", false)
-    private val hdrPref = BoolPref("preferHdr", true)
+    private val hdrPref = BoolPref("preferHdr", false)
 
     /** Untertitel-Hintergrund: 0 = keiner, 1 = halbtransparent, 2 = schwarz. */
     val subtitleBackground: Int get() = subtitleBackgroundPref.value

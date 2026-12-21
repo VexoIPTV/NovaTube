@@ -1,5 +1,5 @@
 {
-  "versionCode": 25,
-  "versionName": "2.0.2",
-  "notes": "Wenn der Videoserver nicht antwortet, baut der Player die Verbindung einmal neu auf und holt frische Adressen, statt lange zu hängen"
+  "versionCode": 26,
+  "versionName": "2.0.3",
+  "notes": "Robuster: Zeitgrenze beim Laden, Neustart nach Netzausfall, sicherer Start nach Abstürzen, Verlauf und Abos geschützt"
 }

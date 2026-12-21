@@ -106,13 +106,25 @@ object Updater {
             val file = withContext(Dispatchers.IO) {
                 val dir = File(context.cacheDir, "update").apply { mkdirs() }
                 val out = File(dir, "NovaTube.apk")
+                // Erst in eine Zwischendatei laden, damit ein abgebrochener Download nie als fertiges Update gilt.
+                val temp = File(dir, "NovaTube-neu.apk")
+                temp.delete()
                 val request = Request.Builder().url(APK_URL).header("User-Agent", "VexoTube/1.0").build()
-                Net.client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}")
-                    val body = response.body ?: throw IllegalStateException("leer")
-                    out.outputStream().use { sink -> body.byteStream().copyTo(sink) }
+                var expected = -1L
+                var written = 0L
+                try {
+                    Net.client.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}")
+                        val body = response.body ?: throw IllegalStateException("leer")
+                        expected = body.contentLength()
+                        temp.outputStream().use { sink -> written = body.byteStream().copyTo(sink) }
+                    }
+                    if (!UpdateCheck.complete(expected, written)) throw IllegalStateException("Download unvollständig")
+                    out.delete()
+                    if (!temp.renameTo(out)) throw IllegalStateException("Datei konnte nicht abgelegt werden")
+                } finally {
+                    temp.delete()
                 }
-                if (out.length() < 1_000_000L) throw IllegalStateException("Datei zu klein")
                 out
             }
             val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)

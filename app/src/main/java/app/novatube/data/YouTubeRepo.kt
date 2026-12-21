@@ -3,7 +3,9 @@ package app.novatube.data
 import android.net.Uri
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -135,16 +137,33 @@ object YouTubeRepo {
 
     private fun nextOf(has: Boolean, page: Page?): Page? = if (has) page else null
 
+    /**
+     * Wie `withContext(Dispatchers.IO)`, wiederholt aber bei einem kurzen Verbindungsaussetzer einmal (mit
+     * frischen Verbindungen), statt gleich einen Fehler zu zeigen.
+     */
+    private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!ErrorKinds.isTransient(e)) throw e
+            Net.resetConnections()
+            delay(700L)
+            block()
+        }
+    }
+
     // ---------- Suche ----------
 
-    suspend fun search(query: String, kind: SearchKind): Paged<Entry> = withContext(Dispatchers.IO) {
+    suspend fun search(query: String, kind: SearchKind): Paged<Entry> = io {
         val handler = service.searchQHFactory.fromQuery(query, listOf(kind.filter), "")
         val info = SearchInfo.getInfo(service, handler)
         Paged(mapItems(info.relatedItems), nextOf(info.hasNextPage(), info.nextPage))
     }
 
     suspend fun searchMore(query: String, kind: SearchKind, page: Page): Paged<Entry> =
-        withContext(Dispatchers.IO) {
+        io {
             val handler = service.searchQHFactory.fromQuery(query, listOf(kind.filter), "")
             val result = SearchInfo.getMoreItems(service, handler, page)
             Paged(mapItems(result.items), nextOf(result.hasNextPage(), result.nextPage))
@@ -163,7 +182,7 @@ object YouTubeRepo {
 
     // ---------- Startseite (Kioske) ----------
 
-    suspend fun kiosk(kioskId: String): List<VideoItem> = withContext(Dispatchers.IO) {
+    suspend fun kiosk(kioskId: String): List<VideoItem> = io {
         val extractor = service.kioskList.getExtractorById(kioskId, null)
         extractor.fetchPage()
         extractor.initialPage.items
@@ -190,7 +209,18 @@ object YouTubeRepo {
             if (!fresh && hit != null && now - hit.createdAt < INFO_TTL_MS && !hit.deferred.isCancelled) {
                 return hit.deferred
             }
-            val job = infoScope.async { StreamInfo.getInfo(service, url) }
+            val job = infoScope.async {
+                try {
+                    StreamInfo.getInfo(service, url)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (!ErrorKinds.isTransient(e)) throw e
+                    Net.resetConnections()
+                    delay(700L)
+                    StreamInfo.getInfo(service, url)
+                }
+            }
             job.invokeOnCompletion { error ->
                 if (error != null) {
                     synchronized(infoCache) {
@@ -276,7 +306,7 @@ object YouTubeRepo {
         }
     }
 
-    suspend fun channel(url: String): ChannelPage = withContext(Dispatchers.IO) {
+    suspend fun channel(url: String): ChannelPage = io {
         val info = ChannelInfo.getInfo(service, url)
         val tabs = tabsOf(info)
 
@@ -304,20 +334,20 @@ object YouTubeRepo {
         )
     }
 
-    suspend fun channelTab(tab: ChannelTab): Paged<Entry> = withContext(Dispatchers.IO) {
+    suspend fun channelTab(tab: ChannelTab): Paged<Entry> = io {
         val tabInfo = ChannelTabInfo.getInfo(service, tab.handler)
         Paged(entriesOf(tabInfo.relatedItems), nextOf(tabInfo.hasNextPage(), tabInfo.nextPage))
     }
 
     suspend fun channelMore(tab: ChannelTab, page: Page): Paged<Entry> =
-        withContext(Dispatchers.IO) {
+        io {
             val result = ChannelTabInfo.getMoreItems(service, tab.handler, page)
             Paged(entriesOf(result.items), nextOf(result.hasNextPage(), result.nextPage))
         }
 
     // ---------- YouTube-Playlists ----------
 
-    suspend fun playlist(url: String): PlaylistPage = withContext(Dispatchers.IO) {
+    suspend fun playlist(url: String): PlaylistPage = io {
         val info = PlaylistInfo.getInfo(service, url)
         PlaylistPage(
             name = info.name ?: "",
@@ -328,7 +358,7 @@ object YouTubeRepo {
     }
 
     suspend fun playlistMore(url: String, page: Page): Paged<VideoItem> =
-        withContext(Dispatchers.IO) {
+        io {
             val result = PlaylistInfo.getMoreItems(service, url, page)
             Paged(
                 result.items.filterIsInstance<StreamInfoItem>().map { it.toVideo() },
@@ -379,7 +409,7 @@ object YouTubeRepo {
     }
 
     /** Name, Bild und Abonnentenzahl eines Kanals (leichter als die ganze Kanalseite). */
-    suspend fun channelLite(url: String): ChannelItem = withContext(Dispatchers.IO) {
+    suspend fun channelLite(url: String): ChannelItem = io {
         val info = ChannelInfo.getInfo(service, url)
         ChannelItem(
             url = url,
@@ -416,7 +446,7 @@ object YouTubeRepo {
         )
     }
 
-    suspend fun comments(url: String): CommentPage = withContext(Dispatchers.IO) {
+    suspend fun comments(url: String): CommentPage = io {
         val info = CommentsInfo.getInfo(service, url)
         CommentPage(
             items = info.relatedItems.map { it.toComment() },
@@ -426,7 +456,7 @@ object YouTubeRepo {
         )
     }
 
-    suspend fun moreComments(url: String, page: Page): CommentPage = withContext(Dispatchers.IO) {
+    suspend fun moreComments(url: String, page: Page): CommentPage = io {
         val result = CommentsInfo.getMoreItems(service, url, page)
         CommentPage(
             items = result.items.map { it.toComment() },
@@ -467,17 +497,8 @@ object YouTubeRepo {
     // ---------- Fehlertexte ----------
 
     fun friendlyError(e: Throwable): String {
-        val name = e.javaClass.simpleName
-        return when {
-            name.contains("AgeRestricted") -> "Dieses Video ist altersbeschränkt und lässt sich ohne Anmeldung nicht abspielen."
-            name.contains("Geographic") -> "Dieses Video ist in deiner Region nicht verfügbar."
-            name.contains("Private") -> "Dieses Video ist privat."
-            name.contains("Paid") -> "Dieses Video ist kostenpflichtig."
-            name.contains("ReCaptcha") -> "YouTube verlangt eine Bestätigung. Bitte später noch einmal versuchen."
-            name.contains("UnknownHost") || name.contains("ConnectException") || name.contains("SocketTimeout") ->
-                "Keine Internetverbindung."
-            e is java.io.IOException -> "Netzwerkfehler. Bitte die Verbindung prüfen."
-            else -> e.message?.take(160) ?: "Unbekannter Fehler"
-        }
+        val kind = ErrorKinds.classify(e)
+        if (kind == ErrorKinds.Kind.Changed) Breakage.note()
+        return ErrorKinds.message(kind, e)
     }
 }

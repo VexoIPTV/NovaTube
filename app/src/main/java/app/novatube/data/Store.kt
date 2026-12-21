@@ -2,6 +2,7 @@ package app.novatube.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.SystemClock
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -265,6 +266,7 @@ object Store {
         prefList.forEach { it.load(prefs) }
         history.clear()
         history.addAll(readHistory())
+        historyDirty = false
         subs.clear()
         subs.addAll(readSubs())
         recentSearches.clear()
@@ -280,6 +282,7 @@ object Store {
 
     /** Wechselt das Profil: alle Daten und Einstellungen werden die des neuen Profils. */
     fun switchProfile(id: String) {
+        flushHistory()
         PlayQueue.clear()
         Profiles.select(id)
         prefs = appContext.getSharedPreferences(Profiles.fileFor(id), Context.MODE_PRIVATE)
@@ -469,19 +472,20 @@ object Store {
         prefs.edit().putString("playlists", arr.toString()).apply()
     }
 
-    private fun readPlaylists(): List<LocalPlaylist> = try {
-        val arr = JSONArray(prefs.getString("playlists", "[]") ?: "[]")
-        (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
-            val vs = o.optJSONArray("videos") ?: JSONArray()
-            LocalPlaylist(
-                id = o.getString("id"),
-                name = o.optString("name"),
-                videos = (0 until vs.length()).map { jsonToVideo(vs.getJSONObject(it)) },
-            )
-        }
-    } catch (e: Exception) {
-        emptyList()
+    private fun readPlaylists(): List<LocalPlaylist> = readList("playlists") { arr, i ->
+        val o = arr.getJSONObject(i)
+        val vs = o.optJSONArray("videos") ?: JSONArray()
+        LocalPlaylist(
+            id = o.getString("id"),
+            name = o.optString("name"),
+            videos = (0 until vs.length()).mapNotNull {
+                try {
+                    jsonToVideo(vs.getJSONObject(it))
+                } catch (e: Exception) {
+                    null
+                }
+            },
+        )
     }
 
     // ---------- Backup ----------
@@ -496,7 +500,7 @@ object Store {
         o.put("version", 1)
         val data = JSONObject()
         for ((key, value) in prefs.all) {
-            if (key in localOnlyKeys) continue
+            if (key in localOnlyKeys || key.endsWith(DAMAGED_SUFFIX)) continue
             when (value) {
                 is String -> data.put(key, value)
                 is Int -> data.put(key, value)
@@ -520,7 +524,7 @@ object Store {
             val keys = data.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
-                if (key in localOnlyKeys) continue
+                if (key in localOnlyKeys || key.endsWith(DAMAGED_SUFFIX)) continue
                 when (val value = data.get(key)) {
                     is String -> editor.putString(key, value)
                     is Int -> editor.putInt(key, value)
@@ -542,20 +546,38 @@ object Store {
 
     fun progressFor(videoId: String): HistoryEntry? = history.firstOrNull { it.video.id == videoId }
 
-    fun touchHistory(video: VideoItem, positionMs: Long, durationMs: Long) {
+    /**
+     * Merkt sich die Position im Verlauf. Die Liste wird nicht bei jedem Aufruf (alle 5 Sekunden beim Schauen) komplett
+     * neu geschrieben, sondern höchstens alle 15 Sekunden; mit [flush] sofort. Beim Verlassen des Players, beim
+     * Wechsel in den Hintergrund und beim Profilwechsel wird immer sofort geschrieben.
+     */
+    fun touchHistory(video: VideoItem, positionMs: Long, durationMs: Long, flush: Boolean = false) {
         val index = history.indexOfFirst { it.video.id == video.id }
         if (index >= 0) history.removeAt(index)
         history.add(0, HistoryEntry(video, positionMs, durationMs, System.currentTimeMillis()))
         while (history.size > 120) history.removeAt(history.lastIndex)
+        historyDirty = true
+        if (flush || SystemClock.elapsedRealtime() - historyWrittenAt >= HISTORY_WRITE_GAP_MS) flushHistory()
+    }
+
+    /** Schreibt einen noch nicht gespeicherten Verlauf jetzt. */
+    fun flushHistory() {
+        if (!historyDirty) return
+        historyDirty = false
+        historyWrittenAt = SystemClock.elapsedRealtime()
         persistHistory()
     }
+
+    private var historyDirty = false
+    private var historyWrittenAt = 0L
+    private const val HISTORY_WRITE_GAP_MS = 15_000L
 
     fun isWatched(videoId: String): Boolean = history.firstOrNull { it.video.id == videoId }?.watched == true
 
     /** Markiert ein Video von Hand als gesehen (es erscheint dann auch im Verlauf). */
     fun markWatched(video: VideoItem) {
         val total = (video.durationSec * 1000L).coerceAtLeast(60_000L)
-        touchHistory(video, total, total)
+        touchHistory(video, total, total, flush = true)
     }
 
     fun removeFromHistory(videoId: String) {
@@ -660,19 +682,14 @@ object Store {
         prefs.edit().putString("groups", arr.toString()).apply()
     }
 
-    private fun readGroups(): List<SubGroup> = try {
-        val arr = JSONArray(prefs.getString("groups", "[]") ?: "[]")
-        (0 until arr.length()).map {
-            val o = arr.getJSONObject(it)
-            val urls = o.optJSONArray("urls")
-            SubGroup(
-                o.getString("id"),
-                o.optString("name", "Gruppe"),
-                if (urls == null) emptyList() else (0 until urls.length()).map { i -> urls.getString(i) },
-            )
-        }
-    } catch (e: Exception) {
-        emptyList()
+    private fun readGroups(): List<SubGroup> = readList("groups") { arr, i ->
+        val o = arr.getJSONObject(i)
+        val urls = o.optJSONArray("urls")
+        SubGroup(
+            o.getString("id"),
+            o.optString("name", "Gruppe"),
+            if (urls == null) emptyList() else (0 until urls.length()).mapNotNull { k -> urls.optString(k).ifBlank { null } },
+        )
     }
 
     // ---------- Ausgeblendete Kanäle ----------
@@ -704,14 +721,9 @@ object Store {
         prefs.edit().putString("hidden", arr.toString()).apply()
     }
 
-    private fun readHidden(): List<HiddenChannel> = try {
-        val arr = JSONArray(prefs.getString("hidden", "[]") ?: "[]")
-        (0 until arr.length()).map {
-            val o = arr.getJSONObject(it)
-            HiddenChannel(o.getString("url"), o.optString("name"))
-        }
-    } catch (e: Exception) {
-        emptyList()
+    private fun readHidden(): List<HiddenChannel> = readList("hidden") { arr, i ->
+        val o = arr.getJSONObject(i)
+        HiddenChannel(o.getString("url"), o.optString("name"))
     }
 
     // ---------- Letzte Suchen ----------
@@ -759,43 +771,47 @@ object Store {
         prefs.edit().putString("subs", arr.toString()).apply()
     }
 
-    private fun readHistory(): List<HistoryEntry> = try {
-        val arr = JSONArray(prefs.getString("history", "[]") ?: "[]")
-        (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
-            HistoryEntry(
-                video = jsonToVideo(o.getJSONObject("video")),
-                positionMs = o.optLong("pos", 0),
-                durationMs = o.optLong("dur", 0),
-                timestamp = o.optLong("ts", 0),
-            )
-        }
-    } catch (e: Exception) {
-        emptyList()
+    private fun readHistory(): List<HistoryEntry> = readList("history") { arr, i ->
+        val o = arr.getJSONObject(i)
+        HistoryEntry(
+            video = jsonToVideo(o.getJSONObject("video")),
+            positionMs = o.optLong("pos", 0),
+            durationMs = o.optLong("dur", 0),
+            timestamp = o.optLong("ts", 0),
+        )
     }
 
-    private fun readSubs(): List<ChannelItem> = try {
-        val arr = JSONArray(prefs.getString("subs", "[]") ?: "[]")
-        (0 until arr.length()).map { i ->
-            val o = arr.getJSONObject(i)
-            ChannelItem(
-                url = o.getString("url"),
-                name = o.optString("name"),
-                avatar = o.optString("avatar").ifBlank { null },
-                subscribers = o.optLong("subs", -1),
-                description = o.optString("desc").ifBlank { null },
-            )
-        }
-    } catch (e: Exception) {
-        emptyList()
+    private fun readSubs(): List<ChannelItem> = readList("subs") { arr, i ->
+        val o = arr.getJSONObject(i)
+        ChannelItem(
+            url = o.getString("url"),
+            name = o.optString("name"),
+            avatar = o.optString("avatar").ifBlank { null },
+            subscribers = o.optLong("subs", -1),
+            description = o.optString("desc").ifBlank { null },
+        )
     }
 
-    private fun readStrings(key: String): List<String> = try {
-        val arr = JSONArray(prefs.getString(key, "[]") ?: "[]")
-        (0 until arr.length()).map { arr.getString(it) }
-    } catch (e: Exception) {
-        emptyList()
+    private fun readStrings(key: String): List<String> = readList(key) { arr, i -> arr.getString(i) }
+
+    /**
+     * Liest eine gespeicherte Liste Eintrag für Eintrag. Ist etwas beschädigt, wird der Rohtext unverändert unter
+     * „<name>.defekt“ aufgehoben (bevor das nächste Speichern ihn überschreibt) und im Fehlerprotokoll vermerkt.
+     */
+    private fun <T> readList(key: String, parse: (JSONArray, Int) -> T?): List<T> {
+        val raw = prefs.getString(key, null)
+        val result = SafeJson.list(raw, parse)
+        if (result.damaged && raw != null) {
+            prefs.edit().putString(key + DAMAGED_SUFFIX, raw).apply()
+            CrashLog.note(
+                "Gespeicherte Liste „$key“ war beschädigt",
+                "Übersprungene Einträge: ${result.skipped}" + if (result.unreadable) ", Liste nicht lesbar" else "",
+            )
+        }
+        return result.items
     }
+
+    private const val DAMAGED_SUFFIX = ".defekt"
 
     private fun videoToJson(v: VideoItem): JSONObject {
         val o = JSONObject()

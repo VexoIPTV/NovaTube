@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import app.novatube.data.StartGuard
 import app.novatube.remote.RemoteBus
 import app.novatube.ui.NovaRoot
 import app.novatube.ui.PipState
@@ -19,6 +20,12 @@ class MainActivity : ComponentActivity() {
                 NovaRoot()
             }
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Normal in den Hintergrund gegangen: der Start war kein Absturz.
+        StartGuard.markStable()
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {

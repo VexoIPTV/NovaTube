@@ -151,6 +151,7 @@ fun ChannelScreen(
     val headerFocus = remember { FocusRequester() }
     var focusedOnce by remember { mutableStateOf(false) }
 
+    OnNetworkBack(active = vm.error != null) { vm.load() }
     when {
         vm.error != null -> ErrorState(message = vm.error ?: "", onRetry = { vm.load() })
         data == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }

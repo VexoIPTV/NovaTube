@@ -338,6 +338,7 @@ fun RemotePlaylistScreen(
             }
     }
 
+    OnNetworkBack(active = vm.error != null) { vm.load() }
     when {
         vm.error != null -> ErrorState(message = vm.error ?: "", onRetry = { vm.load() })
         vm.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }

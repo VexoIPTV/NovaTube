@@ -274,6 +274,11 @@ fun WatchScreen(
     val controller = remember { PlayerController(context) }
     var retryKey by remember { mutableIntStateOf(0) }
 
+    // Kommt das Netz nach einem Ausfall zurück, während ein Fehler steht, startet das Video von selbst neu.
+    OnNetworkBack(active = controller.error != null) {
+        if (controller.plan == null) retryKey += 1 else controller.restartPlayback()
+    }
+
     var controlsVisible by remember { mutableStateOf(true) }
     var interaction by remember { mutableIntStateOf(0) }
     var focusTick by remember { mutableIntStateOf(0) }
@@ -325,7 +330,7 @@ fun WatchScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 resumeAfterStop = controller.startPending
-                controller.saveProgress()
+                controller.saveProgress(flush = true)
                 if (Store.backgroundPlay && controller.isPlaying) {
                     controller.setInBackground(true)
                 } else {
@@ -343,7 +348,7 @@ fun WatchScreen(
         owner?.lifecycle?.addObserver(observer)
         onDispose {
             owner?.lifecycle?.removeObserver(observer)
-            controller.saveProgress()
+            controller.saveProgress(flush = true)
             controller.release()
         }
     }

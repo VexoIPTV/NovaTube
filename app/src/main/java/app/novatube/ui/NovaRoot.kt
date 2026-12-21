@@ -20,6 +20,10 @@ import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import app.novatube.data.Breakage
+import app.novatube.data.CheckCooldown
+import app.novatube.data.StartGuard
+import app.novatube.data.StartGuardRules
 import app.novatube.data.Store
 import app.novatube.data.WatchNext
 import kotlinx.coroutines.withContext
@@ -199,6 +203,20 @@ private fun NovaMain() {
     LaunchedEffect(Unit) {
         RemoteServer.sync()
         Updater.check(context, silent = true)
+    }
+
+    // Läuft die App 20 Sekunden, gilt der Start als gelungen (sonst zählt er für den sicheren Start).
+    LaunchedEffect(Unit) {
+        delay(StartGuardRules.STABLE_AFTER_MS)
+        StartGuard.markStable()
+    }
+
+    // Passt YouTubes Antwort nicht mehr zum Extraktor, gibt es oft schon ein Update: höchstens alle 30 Minuten nachsehen.
+    val updateCooldown = remember { CheckCooldown(30 * 60 * 1000L) }
+    LaunchedEffect(Breakage.count) {
+        if (Breakage.count > 0 && updateCooldown.due(System.currentTimeMillis())) {
+            Updater.check(context, silent = true)
+        }
     }
 
     // „Weiterschauen“ auf dem Startbildschirm des Fernsehers aktuell halten (leicht verzögert, nicht bei jedem Schritt).
@@ -472,6 +490,8 @@ private fun NovaMain() {
             visible = exitHintAt != ExitConfirm.NONE && current is Route.Main,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = overscan + 36.dp),
         )
+
+        StartNotice(Modifier.align(Alignment.BottomCenter).padding(start = 80.dp, end = 80.dp, bottom = overscan + 100.dp))
     }
     }
 }

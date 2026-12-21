@@ -50,6 +50,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.schabi.newpipe.extractor.services.youtube.dashmanifestcreators.YoutubeProgressiveDashManifestCreator
 import org.schabi.newpipe.extractor.stream.Stream
@@ -549,7 +551,16 @@ class PlayerController(context: Context) {
         }
 
         val info = try {
-            YouTubeRepo.streamInfo(item.url, fresh)
+            // Ohne Zeitgrenze könnte der Ladekreis ewig drehen, wenn YouTube nicht antwortet.
+            withTimeout(INFO_TIMEOUT_MS) { YouTubeRepo.streamInfo(item.url, fresh) }
+        } catch (e: TimeoutCancellationException) {
+            YouTubeRepo.forget(item.url)
+            if (token != loadToken) return
+            loading = false
+            error = "YouTube antwortet nicht. Bitte noch einmal versuchen."
+            log("Videoinformationen: keine Antwort innerhalb von ${INFO_TIMEOUT_MS / 1000} s")
+            record("Zeitgrenze für Videoinformationen überschritten")
+            return
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -811,6 +822,8 @@ class PlayerController(context: Context) {
             advanceOrFail(startMs, e.message)
         }
     }
+
+    private val INFO_TIMEOUT_MS = 30_000L
 
     private var refreshCount = 0
     private var lastRefreshAt = 0L
@@ -1193,13 +1206,16 @@ class PlayerController(context: Context) {
     // ---------- Verlauf & Ende ----------
 
     /** Speichert die Position im Verlauf (nicht bei Live-Streams). */
-    fun saveProgress() {
+    fun saveProgress(flush: Boolean = false) {
         val v = video ?: return
         if (released || isLive) return
         val d = player.duration
         val pos = player.currentPosition
-        if (d == C.TIME_UNSET || d <= 0L || pos <= 0L) return
-        Store.touchHistory(v, pos, d)
+        if (d == C.TIME_UNSET || d <= 0L || pos <= 0L) {
+            if (flush) Store.flushHistory()
+            return
+        }
+        Store.touchHistory(v, pos, d, flush)
     }
 
     fun release() {

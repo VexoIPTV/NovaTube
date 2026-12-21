@@ -291,6 +291,7 @@ fun SearchScreen(
             }
         }
 
+        OnNetworkBack(active = vm.error != null) { vm.submit() }
         Box(Modifier.fillMaxSize()) {
             when {
                 vm.loading -> Spinner(Modifier.align(Alignment.Center))

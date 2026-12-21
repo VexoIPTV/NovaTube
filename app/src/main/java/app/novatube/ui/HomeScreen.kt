@@ -237,6 +237,8 @@ fun HomeScreen(vm: HomeViewModel, onOpenVideo: (VideoItem) -> Unit) {
 
     val allDone = rowStates.none { it.loading }
     val anyItems = rowStates.any { it.items.isNotEmpty() }
+    // Kommt das Netz nach einem Ausfall zurück, während die Startseite leer ist, lädt sie von selbst neu.
+    OnNetworkBack(active = allDone && !anyItems) { vm.reload() }
     if (allDone && !anyItems && resume.isEmpty()) {
         ErrorState(
             message = "Es konnten keine Inhalte geladen werden. Bitte die Internetverbindung prüfen.",

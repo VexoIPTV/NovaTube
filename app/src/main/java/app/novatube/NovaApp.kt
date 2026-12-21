@@ -1,6 +1,8 @@
 package app.novatube
 
 import app.novatube.data.CrashLog
+import app.novatube.data.NetWatch
+import app.novatube.data.StartGuard
 import android.app.Application
 import app.novatube.data.NovaDownloader
 import app.novatube.data.Store
@@ -18,8 +20,12 @@ class NovaApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        StartGuard.begin(this)
         CrashLog.install(this)
         Store.init(this)
+        // Zweimal kurz nach dem Start abgestürzt? Dann riskante Einstellungen zurücksetzen und einen Hinweis vorbereiten.
+        StartGuard.applySafeModeAndNotice()
+        NetWatch.start(this)
 
         val locale = Locale.getDefault()
         val language = locale.language.ifBlank { "de" }

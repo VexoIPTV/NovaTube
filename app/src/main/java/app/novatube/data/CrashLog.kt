@@ -28,6 +28,7 @@ object CrashLog {
 
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            StartGuard.noteCrash()
             try {
                 append("ABSTURZ in Thread " + thread.name, stack(error))
             } catch (e: Throwable) {

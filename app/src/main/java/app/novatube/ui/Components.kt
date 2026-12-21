@@ -1,5 +1,6 @@
 package app.novatube.ui
 
+import androidx.compose.animation.core.LinearEasing
 import kotlinx.coroutines.delay
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
@@ -286,15 +287,34 @@ fun rememberPulse(): State<Float> {
     )
 }
 
+/** Ladeplatzhalter mit einem hellen Streifen, der von links nach rechts wandert. */
 @Composable
 fun Skeleton(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(12.dp)) {
-    val pulse by rememberPulse()
+    val transition = rememberInfiniteTransition(label = "shimmer")
+    val sweep by transition.animateFloat(
+        initialValue = -0.6f,
+        targetValue = 1.4f,
+        animationSpec = infiniteRepeat(),
+        label = "shimmerValue",
+    )
     Box(
         modifier
             .clip(shape)
-            .background(Pal.SurfaceHi.copy(alpha = pulse)),
+            .background(Pal.Surface)
+            .drawBehind {
+                val w = size.width
+                drawRect(
+                    Brush.linearGradient(
+                        colors = listOf(Color.Transparent, Color(0x33FFFFFF), Color.Transparent),
+                        start = Offset(w * sweep, 0f),
+                        end = Offset(w * (sweep + 0.6f), size.height * 0.4f),
+                    ),
+                )
+            },
     )
 }
+
+private fun infiniteRepeat() = infiniteRepeatable<Float>(tween(1300, easing = LinearEasing), RepeatMode.Restart)
 
 @Composable
 fun ErrorState(

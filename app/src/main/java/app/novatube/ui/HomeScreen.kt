@@ -94,6 +94,9 @@ class HomeViewModel : ViewModel() {
     var personalHandled = false
     var userMoved = false
 
+    /** Das Video, das zuletzt in der großen Vorschau oben stand. */
+    var heroLast: VideoItem? = null
+
     val listState = LazyListState()
     private val rowListStates = HashMap<String, LazyListState>()
 
@@ -293,24 +296,121 @@ private fun HomeContent(vm: HomeViewModel, rows: List<HomeRow>, onOpenVideo: (Vi
         }
     }
 
-    LazyColumn(
-        state = vm.listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 28.dp, bottom = 40.dp),
+    // Große Vorschau oben: zeigt Bild, Titel und Infos des Videos, auf dem gerade der Fokus liegt.
+    var heroTarget by remember { mutableStateOf(vm.heroLast) }
+    var hero by remember { mutableStateOf(vm.heroLast) }
+    LaunchedEffect(heroTarget) {
+        val target = heroTarget ?: return@LaunchedEffect
+        if (target.id == hero?.id) return@LaunchedEffect
+        delay(140)
+        hero = target
+        vm.heroLast = target
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        HeroHeader(hero)
+        LazyColumn(
+            state = vm.listState,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp),
+        ) {
+            itemsIndexed(rows, key = { _, r -> r.id }) { _, row ->
+                RowSection(
+                    row = row,
+                    vm = vm,
+                    targetRowId = targetRowId,
+                    targetCol = targetCol,
+                    restoreRequester = restoreRequester,
+                    onFocused = {
+                        if (focusedOnce) vm.userMoved = true
+                        focusedOnce = true
+                    },
+                    onHero = { heroTarget = it },
+                    onOpen = onOpenVideo,
+                )
+            }
+        }
+    }
+}
+
+private val HeroHeight = 112.dp
+
+/** Kopfbereich der Startseite: Titelbild rechts (läuft nach links aus) und Titel mit Infos links. */
+@Composable
+private fun HeroHeader(hero: VideoItem?) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(HeroHeight),
     ) {
-        itemsIndexed(rows, key = { _, r -> r.id }) { _, row ->
-            RowSection(
-                row = row,
-                vm = vm,
-                targetRowId = targetRowId,
-                targetCol = targetCol,
-                restoreRequester = restoreRequester,
-                onFocused = {
-                    if (focusedOnce) vm.userMoved = true
-                    focusedOnce = true
-                },
-                onOpen = onOpenVideo,
-            )
+        Crossfade(
+            targetState = hero?.thumbnail,
+            animationSpec = tween(400),
+            label = "heroImage",
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .fillMaxHeight()
+                .fillMaxWidth(0.55f),
+        ) { url ->
+            if (url != null) {
+                Box(Modifier.fillMaxSize()) {
+                    Thumb(url, Modifier.fillMaxSize())
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    0f to Pal.Bg,
+                                    0.5f to Pal.Bg.copy(alpha = 0.55f),
+                                    1f to Pal.Bg.copy(alpha = 0.15f),
+                                ),
+                            ),
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0.35f to Color.Transparent,
+                                    1f to Pal.Bg,
+                                ),
+                            ),
+                    )
+                }
+            }
+        }
+        Crossfade(
+            targetState = hero,
+            animationSpec = tween(220),
+            label = "heroText",
+            modifier = Modifier.fillMaxSize(),
+        ) { video ->
+            if (video != null) {
+                Column(
+                    Modifier
+                        .padding(start = 92.dp, end = 320.dp, top = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        video.title,
+                        style = Type.screenTitle,
+                        color = Pal.Text,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (video.isLive) LiveBadge()
+                        val duration = if (video.isLive) "" else Fmt.duration(video.durationSec)
+                        Text(
+                            listOf(Fmt.videoMeta(video), duration).filter { it.isNotBlank() }.joinToString(" • "),
+                            style = Type.body,
+                            color = Pal.TextDim,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -323,6 +423,7 @@ private fun RowSection(
     targetCol: Int,
     restoreRequester: FocusRequester,
     onFocused: () -> Unit,
+    onHero: (VideoItem) -> Unit,
     onOpen: (VideoItem) -> Unit,
 ) {
     Column(Modifier.padding(bottom = 6.dp)) {
@@ -360,6 +461,7 @@ private fun RowSection(
                             if (focused) {
                                 vm.lastRowId = row.id
                                 vm.lastCol = index
+                                onHero(video)
                                 onFocused()
                             }
                         },

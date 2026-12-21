@@ -1,5 +1,8 @@
 package app.novatube.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,29 +76,29 @@ private fun nextRouteUid(): Long = routeUidCounter++
 
 /** Eine Ebene im Navigationsstapel: aktiv sichtbar und bedienbar, sonst unsichtbar mit gemerktem Fokus. */
 @Composable
-private fun RouteLayer(active: Boolean, content: @Composable () -> Unit) {
+private fun RouteLayer(active: Boolean, fade: Boolean, content: @Composable () -> Unit) {
     val memory = remember { FocusMemory() }
     var wasCovered by remember { mutableStateOf(false) }
+    // Neue und wieder aufgedeckte Bildschirme blenden kurz ein. Videos nicht: Die Videofläche verträgt keine Überblendung.
+    val visibility = remember { Animatable(if (fade) 0f else 1f) }
     LaunchedEffect(active) {
         if (!active) {
             wasCovered = true
-        } else if (wasCovered) {
-            wasCovered = false
-            delay(60)
-            memory.restore()
+            visibility.snapTo(0f)
+        } else {
+            if (fade) visibility.animateTo(1f, tween(220)) else visibility.snapTo(1f)
+            if (wasCovered) {
+                wasCovered = false
+                memory.restore()
+            }
         }
     }
     CompositionLocalProvider(LocalFocusMemory provides memory) {
         Box(
             Modifier
                 .fillMaxSize()
-                .then(
-                    if (active) {
-                        Modifier
-                    } else {
-                        Modifier.alpha(0f).focusProperties { canFocus = false }
-                    },
-                ),
+                .graphicsLayer { alpha = visibility.value }
+                .then(if (active) Modifier else Modifier.focusProperties { canFocus = false }),
         ) {
             content()
         }
@@ -258,7 +261,7 @@ private fun NovaMain() {
             val active = index == topIndex
             if (!active && (route is Route.Watch || topIndex - index > 2)) continue
             key(route.uid) {
-                RouteLayer(active) {
+                RouteLayer(active, fade = route !is Route.Watch) {
         when (route) {
             is Route.Main -> {
                 Box(Modifier.fillMaxSize()) {

@@ -1,5 +1,6 @@
 package app.novatube.ui
 
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
@@ -86,11 +87,15 @@ private fun RouteLayer(active: Boolean, fade: Boolean, content: @Composable () -
             wasCovered = true
             visibility.snapTo(0f)
         } else {
-            if (fade) visibility.animateTo(1f, tween(220)) else visibility.snapTo(1f)
             if (wasCovered) {
                 wasCovered = false
-                memory.restore()
+                // Den Fokus sofort zurückholen, nicht erst nach dem Einblenden.
+                launch {
+                    delay(40)
+                    memory.restore()
+                }
             }
+            if (fade) visibility.animateTo(1f, tween(220)) else visibility.snapTo(1f)
         }
     }
     CompositionLocalProvider(LocalFocusMemory provides memory) {

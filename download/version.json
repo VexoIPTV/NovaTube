@@ -1,5 +1,5 @@
 {
-  "versionCode": 18,
-  "versionName": "1.6.4",
-  "notes": "Seitenleiste: Mit Rechts kommt man jetzt immer zurück in den Inhalt, an die zuletzt gewählte Stelle"
+  "versionCode": 19,
+  "versionName": "1.7.0",
+  "notes": "Position und Auswahl bleiben beim Zurückgehen erhalten, große Vorschau oben auf Start, Schimmer-Platzhalter, weiche Übergänge"
 }

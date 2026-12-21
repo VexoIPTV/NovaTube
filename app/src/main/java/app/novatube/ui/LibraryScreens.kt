@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.novatube.data.ChannelItem
+import app.novatube.data.NewSubs
 import app.novatube.data.SponsorBlock
 import app.novatube.data.Store
 import app.novatube.data.VideoItem
@@ -87,6 +88,7 @@ class SubsViewModel : ViewModel() {
                     // Ab jetzt gilt alles bis hierher als gesehen, beim nächsten Start gibt es neue Markierungen.
                     marked = true
                     Store.markSubsSeen()
+                    NewSubs.clear()
                 }
             } catch (e: CancellationException) {
                 throw e

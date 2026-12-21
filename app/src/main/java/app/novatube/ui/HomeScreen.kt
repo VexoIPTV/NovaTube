@@ -15,7 +15,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import app.novatube.data.NewSubs
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -221,6 +226,12 @@ fun HomeScreen(vm: HomeViewModel, onOpenVideo: (VideoItem) -> Unit) {
         }
     }
 
+    // Hinweis auf neue Abo-Videos: erst nach dem Start prüfen, damit die Startseite nicht gebremst wird.
+    LaunchedEffect(Store.subs.size) {
+        delay(4_000)
+        NewSubs.check()
+    }
+
     val allDone = rowStates.none { it.loading }
     val anyItems = rowStates.any { it.items.isNotEmpty() }
     if (allDone && !anyItems && resume.isEmpty()) {
@@ -307,6 +318,7 @@ private fun HomeContent(vm: HomeViewModel, rows: List<HomeRow>, onOpenVideo: (Vi
         vm.heroLast = target
     }
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         HeroHeader(hero)
         LazyColumn(
@@ -330,6 +342,28 @@ private fun HomeContent(vm: HomeViewModel, rows: List<HomeRow>, onOpenVideo: (Vi
                 )
             }
         }
+    }
+    val fresh = NewSubs.count
+    if (fresh > 0) {
+        Row(
+            Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 20.dp, end = 48.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0x99000000))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(Pal.Accent))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (fresh == 1) "1 neues Video in deinen Abos" else "$fresh neue Videos in deinen Abos",
+                style = Type.meta,
+                color = Pal.Text,
+                maxLines = 1,
+            )
+        }
+    }
     }
 }
 

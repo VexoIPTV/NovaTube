@@ -1,11 +1,13 @@
 package app.novatube
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import app.novatube.remote.RemoteBus
 import app.novatube.ui.NovaRoot
+import app.novatube.ui.PipState
 import app.novatube.ui.NovaTheme
 
 class MainActivity : ComponentActivity() {
@@ -17,6 +19,11 @@ class MainActivity : ComponentActivity() {
                 NovaRoot()
             }
         }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        PipState.active = isInPictureInPictureMode
     }
 
     override fun onNewIntent(intent: Intent) {

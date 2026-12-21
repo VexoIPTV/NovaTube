@@ -42,6 +42,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import app.novatube.data.NewSubs
 
 enum class Tab(val title: String) {
     Home("Start"),
@@ -159,10 +160,34 @@ private fun SidebarItem(
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TabIcon(tab, fg)
+            val fresh = if (tab == Tab.Subs) NewSubs.count else 0
+            Box {
+                TabIcon(tab, fg)
+                if (fresh > 0 && !expanded) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(Pal.Accent),
+                    )
+                }
+            }
             if (expanded) {
                 Spacer(Modifier.width(12.dp))
                 Text(tab.title, style = Type.nav, color = fg, maxLines = 1)
+                if (fresh > 0) {
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        if (fresh > 99) "99+" else fresh.toString(),
+                        style = Type.badge,
+                        color = Color.White,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Pal.Accent)
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                    )
+                }
             }
         }
     }

@@ -642,6 +642,15 @@ fun WatchScreen(
 
     // ---------- Oberfläche ----------
 
+    // Im kleinen Bild-im-Bild-Fenster nur das Video zeigen, ohne Leisten und Menüs.
+    LaunchedEffect(PipState.active) {
+        if (PipState.active) {
+            controlsVisible = false
+            panel = null
+            stripOpen = false
+        }
+    }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -1403,6 +1412,7 @@ private fun SidePanel(
     onOpenChannel: (String) -> Unit,
 ) {
     val plan = controller.plan
+    val pipContext = LocalContext.current
     val listState = rememberLazyListState()
     val initial = remember { FocusRequester() }
     val comments = remember(video.url) { CommentsState(video.url) }
@@ -1554,6 +1564,19 @@ private fun SidePanel(
                             { controller.enableAudioOnly(!controller.audioOnly) },
                             null,
                         )
+                    }
+                    if (pipSupported(pipContext)) {
+                        item {
+                            PanelItem(
+                                "Bild im Bild",
+                                false,
+                                {
+                                    if (enterPip(pipContext)) onClose()
+                                    else controller.announce("Bild im Bild geht auf diesem Gerät nicht")
+                                },
+                                null,
+                            )
+                        }
                     }
                     item {
                         val names = listOf("Einpassen", "Zoom (zuschneiden)", "Strecken")

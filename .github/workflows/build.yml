@@ -27,6 +27,12 @@ jobs:
       - name: Tests laufen lassen
         run: ./gradlew testDebugUnitTest --stacktrace
 
+      - name: Testergebnis zeigen
+        if: always()
+        run: |
+          cat app/build/test-results/testDebugUnitTest/*.xml 2>/dev/null | grep -o '<testsuite [^>]*' | sed -E 's/.*name="([^"]*)".*tests="([0-9]+)".*skipped="([0-9]+)".*failures="([0-9]+)".*errors="([0-9]+)".*/\1: \2 Tests, \3 übersprungen, \4 Fehler, \5 Abbrüche/'
+          cat app/build/test-results/testDebugUnitTest/*.xml 2>/dev/null | grep -o '<testsuite [^>]*' | grep -o ' tests="[0-9]*"' | grep -o '[0-9]*' | awk '{s+=$1} END {print "Summe: " s " Tests"}'
+
       - name: Release-APK bauen
         run: ./gradlew assembleRelease --stacktrace
 

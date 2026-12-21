@@ -302,7 +302,8 @@ object Diagnose {
         )
 
         // 2. Stream wählen wie der Player (Standardqualität und Gerätefähigkeiten).
-        val plan = Streams.plan(info)
+        val streamInfo: StreamInfo = info
+        val plan = blocking(10_000L) { Streams.plan(streamInfo) }
         val quality = Streams.pickQuality(plan, Store.maxHeight)
         val url: String
         val streamName: String

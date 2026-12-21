@@ -1,5 +1,9 @@
 package app.novatube.ui
 
+import kotlinx.coroutines.delay
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.compositionLocalOf
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -64,6 +68,29 @@ import coil.request.ImageRequest
  * Basis für alles, was per Fernbedienung fokussiert werden kann:
  * sanfter Zoom, leuchtender Rand und Schatten im Akzentton, sobald der Fokus draufliegt.
  */
+/**
+ * Merkt sich, welches Element in einem Bildschirm zuletzt den Fokus hatte, damit der Fokus dorthin zurückkehrt,
+ * wenn man aus einem Video oder Kanal wieder zurückgeht.
+ */
+class FocusMemory {
+    var last: FocusRequester? = null
+
+    suspend fun restore() {
+        repeat(8) {
+            val target = last ?: return
+            val ok = try {
+                target.requestFocus()
+            } catch (e: Exception) {
+                false
+            }
+            if (ok) return
+            delay(80)
+        }
+    }
+}
+
+val LocalFocusMemory = compositionLocalOf<FocusMemory?> { null }
+
 @Composable
 fun Focusable(
     onClick: () -> Unit,
@@ -81,6 +108,8 @@ fun Focusable(
     val scale by animateFloatAsState(if (focused) focusedScale else 1f, tween(110), label = "focusScale")
     val glow by animateFloatAsState(if (focused) 1f else 0f, tween(120), label = "focusGlow")
     val interaction = remember { MutableInteractionSource() }
+    val memory = LocalFocusMemory.current
+    val ownRequester = remember { FocusRequester() }
 
     Box(
         modifier
@@ -113,6 +142,7 @@ fun Focusable(
             )
             .onFocusChanged {
                 focused = it.isFocused
+                if (it.isFocused) memory?.last = ownRequester
                 onFocusChange(it.isFocused)
             }
             .then(
@@ -145,6 +175,7 @@ fun Focusable(
                     Modifier
                 },
             )
+            .focusRequester(ownRequester)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {
         content(focused)

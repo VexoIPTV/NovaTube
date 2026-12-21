@@ -1,5 +1,6 @@
 package app.novatube.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
 import app.novatube.data.PlayQueue
 import androidx.compose.ui.unit.sp
 import androidx.activity.compose.BackHandler
@@ -61,6 +62,7 @@ fun NovaDialog(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        CompositionLocalProvider(LocalFocusMemory provides null) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -85,6 +87,7 @@ fun NovaDialog(
                     content()
                 }
             }
+        }
         }
     }
 }

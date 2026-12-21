@@ -1,5 +1,10 @@
 package app.novatube.ui
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
@@ -46,10 +51,55 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.novatube.data.VideoItem
 
 sealed interface Route {
-    data class Main(val tab: Tab) : Route
-    data class Channel(val url: String) : Route
-    data class Watch(val video: VideoItem, val queue: List<VideoItem>? = null) : Route
-    data class Playlist(val ref: PlaylistRef) : Route
+    /** Eindeutige Kennung des Eintrags im Stapel (die Hauptansicht bleibt beim Tab-Wechsel dieselbe). */
+    val uid: Long
+
+    data class Main(val tab: Tab) : Route {
+        override val uid: Long get() = 0L
+    }
+
+    data class Channel(val url: String, override val uid: Long = nextRouteUid()) : Route
+    data class Watch(
+        val video: VideoItem,
+        val queue: List<VideoItem>? = null,
+        override val uid: Long = nextRouteUid(),
+    ) : Route
+
+    data class Playlist(val ref: PlaylistRef, override val uid: Long = nextRouteUid()) : Route
+}
+
+private var routeUidCounter = 1L
+private fun nextRouteUid(): Long = routeUidCounter++
+
+/** Eine Ebene im Navigationsstapel: aktiv sichtbar und bedienbar, sonst unsichtbar mit gemerktem Fokus. */
+@Composable
+private fun RouteLayer(active: Boolean, content: @Composable () -> Unit) {
+    val memory = remember { FocusMemory() }
+    var wasCovered by remember { mutableStateOf(false) }
+    LaunchedEffect(active) {
+        if (!active) {
+            wasCovered = true
+        } else if (wasCovered) {
+            wasCovered = false
+            delay(60)
+            memory.restore()
+        }
+    }
+    CompositionLocalProvider(LocalFocusMemory provides memory) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .then(
+                    if (active) {
+                        Modifier
+                    } else {
+                        Modifier.alpha(0f).focusProperties { canFocus = false }
+                    },
+                ),
+        ) {
+            content()
+        }
+    }
 }
 
 /** Oberste Ebene: zuerst die Profilauswahl (falls nötig), dann die eigentliche App. */
@@ -200,13 +250,22 @@ private fun NovaMain() {
             },
     ) {
         Aurora()
-        when (current) {
+        // Der oberste Eintrag wird gezeichnet. Darunter bleiben die nächsten zwei (außer Videos) im Speicher, nur
+        // unsichtbar und ohne Fokus, damit Scroll-Position und Auswahl beim Zurückgehen erhalten bleiben.
+        val topIndex = stack.lastIndex
+        for (index in stack.indices) {
+            val route = stack[index]
+            val active = index == topIndex
+            if (!active && (route is Route.Watch || topIndex - index > 2)) continue
+            key(route.uid) {
+                RouteLayer(active) {
+        when (route) {
             is Route.Main -> {
                 Box(Modifier.fillMaxSize()) {
                     // Einstiegspunkt für „Rechts“ aus der Seitenleiste: springt in den Inhalt, am liebsten dorthin,
                     // wo der Fokus zuletzt war.
                     Box(Modifier.fillMaxSize().focusRequester(contentEntry).focusRestorer()) {
-                    when (current.tab) {
+                    when (route.tab) {
                         Tab.Home -> HomeScreen(vm = homeVm, onOpenVideo = { openVideo(it) })
                         Tab.Search -> SearchScreen(
                             vm = searchVm,
@@ -235,9 +294,9 @@ private fun NovaMain() {
                                 false
                             }
                         },
-                        selected = current.tab,
+                        selected = route.tab,
                         onSelect = { tab ->
-                            if (tab != current.tab) {
+                            if (tab != route.tab) {
                                 stack.clear()
                                 stack.add(Route.Main(tab))
                             }
@@ -247,10 +306,10 @@ private fun NovaMain() {
                 }
             }
             is Route.Channel -> {
-                key(current.url) {
+                key(route.url) {
                     val channelVm: ChannelViewModel = viewModel(
-                        key = "channel:" + current.url,
-                        factory = ChannelViewModelFactory(current.url),
+                        key = "channel:" + route.url,
+                        factory = ChannelViewModelFactory(route.url),
                     )
                     ChannelScreen(
                         vm = channelVm,
@@ -260,7 +319,7 @@ private fun NovaMain() {
                 }
             }
             is Route.Playlist -> {
-                when (val ref = current.ref) {
+                when (val ref = route.ref) {
                     is PlaylistRef.Local -> key(ref.id) {
                         LocalPlaylistScreen(
                             id = ref.id,
@@ -283,16 +342,19 @@ private fun NovaMain() {
                 }
             }
             is Route.Watch -> {
-                key(current.video.url) {
+                key(route.video.url) {
                     WatchScreen(
-                        video = current.video,
-                        queue = current.queue,
+                        video = route.video,
+                        queue = route.queue,
                         onBack = {
                             if (stack.size > 1) stack.removeAt(stack.lastIndex)
                         },
                         onOpenVideo = { openVideo(it) },
                         onOpenChannel = { openChannel(it) },
                     )
+                }
+            }
+        }
                 }
             }
         }

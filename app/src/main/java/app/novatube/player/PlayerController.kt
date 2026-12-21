@@ -350,7 +350,30 @@ class PlayerController(context: Context) {
         log("Automatisch erhöht auf ${up.label}")
     }
 
+    // ---------- Player-Komfort: Wiederholen, Tonspur, Lautstärke ----------
+
+    /** „Dieses Video wiederholen“ (nur für dieses Video, wird nicht gespeichert). */
+    var repeatOne by mutableStateOf(false)
+        private set
+
+    /** Die im Menü gewählte Tonspur; bleibt auch nach frischen Adressen erhalten. */
+    private var pickedAudioTrackId: String? = null
+    private val loudness = LoudnessEq()
+
     private val listener = object : Player.Listener {
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // Beim Wiederholen beginnt das Video von vorn: SponsorBlock-Sprünge dürfen wieder greifen,
+            // und der kurze Puffer am Anfang zählt nicht als Ruckler.
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+                skipped.clear()
+                seekAt = SystemClock.elapsedRealtime()
+            }
+        }
+
+        override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            loudness.update(Store.loudnessEq, audioSessionId)
+        }
+
         override fun onPositionDiscontinuity(
             oldPosition: Player.PositionInfo,
             newPosition: Player.PositionInfo,
@@ -455,6 +478,8 @@ class PlayerController(context: Context) {
     init {
         player.addListener(listener)
         player.addAnalyticsListener(analytics)
+        HdrSupport.init(appContext)
+        loudness.update(Store.loudnessEq, player.audioSessionId)
         // Untertitel sind zunächst aus; sie werden erst auf Wunsch eingeschaltet.
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
@@ -536,7 +561,7 @@ class PlayerController(context: Context) {
         infoMs = SystemClock.elapsedRealtime() - loadStartedAt
         log("Videoinformationen: ${seconds(infoMs)}")
 
-        val p = Streams.plan(info)
+        val p = Streams.plan(info, pickedAudioTrackId)
         plan = p
         chapters = info.streamSegments
             .filter { it.title != null && it.startTimeSeconds >= 0 }
@@ -989,6 +1014,55 @@ class PlayerController(context: Context) {
         if (target != null) seekTo(target)
     }
 
+    // ---------- Player-Komfort ----------
+
+    /** Schaltet „Dieses Video wiederholen“ ein oder aus (ExoPlayer spielt dann am Ende wieder von vorn). */
+    fun setRepeatOne(on: Boolean) {
+        repeatOne = on
+        try {
+            player.repeatMode = if (on) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        } catch (e: Exception) {
+            repeatOne = false
+        }
+    }
+
+    /** Wechselt die Tonspur: baut die Wiedergabe wie beim Qualitätswechsel neu auf (Stelle und Pause bleiben). */
+    fun selectAudioTrack(option: AudioTrackOption) {
+        val p = plan ?: return
+        if (p.isLive || option.stream === p.audio) return
+        pickedAudioTrackId = option.id
+        val updated = p.withAudio(option.stream)
+        plan = updated
+        val target = quality ?: Streams.pickQuality(updated, Store.maxHeight) ?: return
+        log("Tonspur gewählt: ${option.label}")
+        switchQuality(target)
+    }
+
+    /** Schaltet die Lautstärke-Angleichung ein oder aus (gespeichert in den Einstellungen). */
+    fun setLoudness(on: Boolean) {
+        Store.setLoudnessEq(on)
+        loudness.update(on, player.audioSessionId)
+    }
+
+    /** HDR an- oder ausschalten und die Wiedergabe mit der passenden Fassung an der gleichen Stelle neu aufbauen. */
+    fun setPreferHdr(on: Boolean) {
+        Store.setPreferHdr(on)
+        val p = plan ?: return
+        if (p.isLive) return
+        val old = quality
+        val fresh = Streams.plan(p.info, pickedAudioTrackId)
+        plan = fresh
+        ceiling = Streams.pickQuality(fresh, Store.maxHeight)
+        if (old == null) return
+        val target = fresh.qualities.firstOrNull { it.height == old.height && (it.stream.fps > 30) == (old.stream.fps > 30) }
+            ?: Streams.pickQuality(fresh, old.height)
+            ?: return
+        // Gibt es für diese Stufe keine andere Fassung, bleibt alles, wie es ist.
+        if (target.stream.itag == old.stream.itag) return
+        log("HDR " + (if (on) "an" else "aus") + ": ${target.label}")
+        switchQuality(target)
+    }
+
     // ---------- Schlaf-Timer ----------
 
     /** Hält die Wiedergabe nach [minutes] Minuten an; 0 schaltet den Timer aus. */
@@ -1107,6 +1181,7 @@ class PlayerController(context: Context) {
         loadToken += 1
         scope.cancel()
         player.removeListener(listener)
+        loudness.release()
         player.release()
     }
 }

@@ -30,6 +30,8 @@ class NovaApp : Application(), ImageLoaderFactory {
             ContentCountry(country),
         )
         YoutubeParsingHelper.setConsentAccepted(true)
+        // HDR-Formate dem Extraktor bekannt machen (bei Fehlern bleibt alles wie bisher)
+        app.novatube.player.HdrItags.register(this)
     }
 
     override fun newImageLoader(): ImageLoader =

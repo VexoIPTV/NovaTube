@@ -59,4 +59,30 @@ object DeviceCodecs {
             }
         }
     }
+
+    /**
+     * Kann das Gerät dieses HDR-Format (VP9 Profil 2 oder AV1 10 Bit) mit einem Hardware-Decoder abspielen?
+     * Im Zweifel (kein Profil gemeldet, Fehler) lautet die Antwort „nein“, dann bleibt es bei SDR.
+     */
+    fun supportsHdr(codec: String?, width: Int, height: Int): Boolean {
+        val mime = mimeOf(codec) ?: return false
+        val wanted = HdrLogic.decoderProfiles(codec)
+        if (wanted.isEmpty()) return false
+        return decoders.any { info ->
+            if (!info.supportedTypes.any { it.equals(mime, ignoreCase = true) } || !isHardware(info)) {
+                false
+            } else {
+                try {
+                    val caps = info.getCapabilitiesForType(mime)
+                    val profileOk = caps.profileLevels.any { it.profile in wanted }
+                    val video = caps.videoCapabilities
+                    val sizeOk = width <= 0 || height <= 0 || video == null ||
+                        video.isSizeSupported(width, height) || video.isSizeSupported(height, width)
+                    profileOk && sizeOk
+                } catch (e: Exception) {
+                    false
+                }
+            }
+        }
+    }
 }

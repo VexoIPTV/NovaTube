@@ -218,6 +218,25 @@ object Store {
             return pin
         }
 
+    /** Einrichtungs-Assistent beim ersten Start schon gezeigt oder übersprungen? Gilt fürs ganze Gerät (alle Profile). */
+    private val onboardingPref = BoolPref("onboardingDone", false, device = true)
+    val onboardingDone: Boolean get() = onboardingPref.value
+
+    fun setOnboardingDone(value: Boolean) {
+        onboardingPref.value = value
+    }
+
+    /**
+     * Bestehende Installationen kennen die App schon: Wer Abos oder Verlauf hat (oder mehrere Profile bzw. eine
+     * Profil-PIN), bekommt den Einrichtungs-Assistenten nicht zu sehen.
+     */
+    private fun markOnboardingForExistingInstall() {
+        if (onboardingPref.value) return
+        if (history.isNotEmpty() || subs.isNotEmpty() || Profiles.list.size > 1 || Profiles.list.any { it.hasPin }) {
+            onboardingPref.value = true
+        }
+    }
+
     fun sponsorCategories(): Set<String> =
         sbCategoriesPref.value.split(',').filter { it.isNotBlank() }.toSet()
 
@@ -228,6 +247,7 @@ object Store {
         prefs = appContext.getSharedPreferences(Profiles.fileFor(Profiles.activeId), Context.MODE_PRIVATE)
         migrateDeviceSettings()
         reloadAll()
+        markOnboardingForExistingInstall()
     }
 
     /** Früher lagen die Fernbedienungs-Einstellungen im (einzigen) Profil; jetzt gehören sie zum Gerät. */

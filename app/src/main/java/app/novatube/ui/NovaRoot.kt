@@ -26,6 +26,10 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.FlowPreview
 import androidx.compose.runtime.snapshotFlow
 import android.app.Activity
+import kotlinx.coroutines.coroutineScope
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -76,18 +80,23 @@ private var routeUidCounter = 1L
 private fun nextRouteUid(): Long = routeUidCounter++
 
 /** Eine Ebene im Navigationsstapel: aktiv sichtbar und bedienbar, sonst unsichtbar mit gemerktem Fokus. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RouteLayer(active: Boolean, fade: Boolean, content: @Composable () -> Unit) {
     val memory = remember { FocusMemory() }
     var wasCovered by remember { mutableStateOf(false) }
-    // Neue und wieder aufgedeckte Bildschirme blenden kurz ein. Videos nicht: Die Videofläche verträgt keine Überblendung.
+    // Neue und wieder aufgedeckte Bildschirme blenden ein, neue steigen dabei leicht von unten auf.
+    // Videos nicht: Die Videofläche verträgt keine Überblendung.
     val visibility = remember { Animatable(if (fade) 0f else 1f) }
+    val rise = remember { Animatable(if (fade) 0f else 1f) }
     LaunchedEffect(active) {
         if (!active) {
             wasCovered = true
             visibility.snapTo(0f)
+            rise.snapTo(1f)
         } else {
-            if (wasCovered) {
+            val returning = wasCovered
+            if (returning) {
                 wasCovered = false
                 // Den Fokus sofort zurückholen, nicht erst nach dem Einblenden.
                 launch {
@@ -95,15 +104,54 @@ private fun RouteLayer(active: Boolean, fade: Boolean, content: @Composable () -
                     memory.restore()
                 }
             }
-            if (fade) visibility.animateTo(1f, tween(220)) else visibility.snapTo(1f)
+            if (!fade) {
+                visibility.snapTo(1f)
+            } else if (returning) {
+                rise.snapTo(1f)
+                visibility.animateTo(1f, tween(260, easing = Motion.decelerate))
+            } else {
+                coroutineScope {
+                    launch { rise.animateTo(1f, tween(420, easing = Motion.decelerate)) }
+                    visibility.animateTo(1f, tween(300, easing = Motion.decelerate))
+                }
+            }
         }
     }
-    CompositionLocalProvider(LocalFocusMemory provides memory) {
+    val scrollSpec = rememberTvScrollSpec(lead = 56.dp, peek = 40.dp)
+    CompositionLocalProvider(
+        LocalFocusMemory provides memory,
+        LocalBringIntoViewSpec provides scrollSpec,
+    ) {
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = visibility.value }
+                .graphicsLayer {
+                    alpha = visibility.value
+                    translationY = (1f - rise.value) * 28.dp.toPx()
+                    // Nur die Deckkraft ändern, ohne die ganze Ebene in einen Zwischenspeicher zu zeichnen.
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                }
                 .then(if (active) Modifier else Modifier.focusProperties { canFocus = false }),
+        ) {
+            content()
+        }
+    }
+}
+
+/** Inhalt eines Reiters: blendet beim Wechsel ein und steigt leicht auf. */
+@Composable
+private fun TabEnter(tab: Tab, content: @Composable () -> Unit) {
+    key(tab) {
+        val progress = remember { Animatable(0f) }
+        LaunchedEffect(Unit) { progress.animateTo(1f, tween(340, easing = Motion.decelerate)) }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = progress.value
+                    translationY = (1f - progress.value) * 18.dp.toPx()
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                },
         ) {
             content()
         }
@@ -285,6 +333,7 @@ private fun NovaMain() {
                     // Einstiegspunkt für „Rechts“ aus der Seitenleiste: springt in den Inhalt, am liebsten dorthin,
                     // wo der Fokus zuletzt war.
                     Box(Modifier.fillMaxSize().focusRequester(contentEntry).focusRestorer()) {
+                    TabEnter(route.tab) {
                     when (route.tab) {
                         Tab.Home -> HomeScreen(vm = homeVm, onOpenVideo = { openVideo(it) })
                         Tab.Search -> SearchScreen(
@@ -304,6 +353,7 @@ private fun NovaMain() {
                         )
                         Tab.History -> HistoryScreen(onOpenVideo = { openVideo(it) })
                         Tab.Settings -> SettingsScreen()
+                    }
                     }
                     }
                     Sidebar(

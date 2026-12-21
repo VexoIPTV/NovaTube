@@ -1,5 +1,8 @@
 package app.novatube.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -339,6 +342,8 @@ private fun HomeContent(vm: HomeViewModel, rows: List<HomeRow>, onOpenVideo: (Vi
                     },
                     onHero = { heroTarget = it },
                     onOpen = onOpenVideo,
+                    // Neu dazukommende Reihen blenden ein, statt hereinzuspringen.
+                    modifier = Modifier.animateItem(fadeInSpec = tween(360, easing = Motion.decelerate), placementSpec = null, fadeOutSpec = null),
                 )
             }
         }
@@ -449,6 +454,7 @@ private fun HeroHeader(hero: VideoItem?) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RowSection(
     row: HomeRow,
@@ -459,8 +465,10 @@ private fun RowSection(
     onFocused: () -> Unit,
     onHero: (VideoItem) -> Unit,
     onOpen: (VideoItem) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(Modifier.padding(bottom = 6.dp)) {
+    val rowScroll = rememberTvScrollSpec(lead = 92.dp, peek = 64.dp)
+    Column(modifier.padding(bottom = 6.dp)) {
         Text(
             row.title,
             style = Type.rowTitle,
@@ -477,6 +485,8 @@ private fun RowSection(
                 }
             }
         } else {
+            // Reihen gleiten sanft und lassen rechts schon ein Stück der nächsten Karte sehen.
+            CompositionLocalProvider(LocalBringIntoViewSpec provides rowScroll) {
             LazyRow(
                 state = vm.rowListState(row.id),
                 modifier = Modifier.fillMaxWidth(),
@@ -501,6 +511,7 @@ private fun RowSection(
                         },
                     )
                 }
+            }
             }
         }
     }

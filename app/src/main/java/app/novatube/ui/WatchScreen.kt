@@ -14,6 +14,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -736,8 +738,10 @@ fun WatchScreen(
 
         AnimatedVisibility(
             visible = controlsVisible && error == null && !showNext && !loading,
-            enter = fadeIn(tween(160)),
-            exit = fadeOut(tween(220)),
+            enter = fadeIn(tween(240, easing = Motion.decelerate)) +
+                slideInVertically(tween(340, easing = Motion.decelerate)) { it / 14 },
+            exit = fadeOut(tween(200)) +
+                slideOutVertically(tween(240, easing = Motion.accelerate)) { it / 18 },
         ) {
             ControlsOverlay(
                 video = video,
@@ -779,8 +783,10 @@ fun WatchScreen(
         AnimatedVisibility(
             visible = panel != null,
             modifier = Modifier.align(Alignment.CenterEnd),
-            enter = slideInHorizontally(tween(200)) { it } + fadeIn(tween(200)),
-            exit = slideOutHorizontally(tween(160)) { it } + fadeOut(tween(160)),
+            enter = slideInHorizontally(tween(340, easing = Motion.decelerate)) { it / 2 } +
+                fadeIn(tween(260, easing = Motion.decelerate)),
+            exit = slideOutHorizontally(tween(240, easing = Motion.accelerate)) { it / 2 } +
+                fadeOut(tween(200)),
         ) {
             SidePanel(
                 kind = lastPanel,

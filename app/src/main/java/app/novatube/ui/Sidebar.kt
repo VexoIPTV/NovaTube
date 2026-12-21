@@ -8,6 +8,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,8 +67,18 @@ fun Sidebar(
     onEnterContent: () -> Boolean = { false },
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val width by animateDpAsState(if (expanded) 236.dp else 76.dp, tween(220), label = "sidebarWidth")
-    val backdrop by animateFloatAsState(if (expanded) 1f else 0f, tween(220), label = "sidebarBackdrop")
+    val width by animateDpAsState(
+        if (expanded) 236.dp else 76.dp,
+        spring(dampingRatio = 0.9f, stiffness = 420f),
+        label = "sidebarWidth",
+    )
+    val backdrop by animateFloatAsState(if (expanded) 1f else 0f, tween(260, easing = Motion.decelerate), label = "sidebarBackdrop")
+
+    val brandAlpha by animateFloatAsState(
+        if (expanded) 1f else 0f,
+        tween(if (expanded) 220 else 80, delayMillis = if (expanded) 70 else 0),
+        label = "sidebarBrand",
+    )
 
     Column(
         modifier
@@ -106,9 +118,16 @@ fun Sidebar(
             ) {
                 PlayGlyph(Color.White, Modifier.size(22.dp))
             }
-            if (expanded) {
+            if (brandAlpha > 0.01f) {
                 Spacer(Modifier.width(10.dp))
-                Text("VexoTube", style = Type.rowTitle, color = Pal.Text, maxLines = 1)
+                Text(
+                    "VexoTube",
+                    style = Type.rowTitle,
+                    color = Pal.Text,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.graphicsLayer { alpha = brandAlpha },
+                )
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -161,9 +180,14 @@ private fun SidebarItem(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val fresh = if (tab == Tab.Subs) NewSubs.count else 0
+            val labelAlpha by animateFloatAsState(
+                if (expanded) 1f else 0f,
+                tween(if (expanded) 220 else 80, delayMillis = if (expanded) 70 else 0),
+                label = "sidebarLabel",
+            )
             Box {
                 TabIcon(tab, fg)
-                if (fresh > 0 && !expanded) {
+                if (fresh > 0 && labelAlpha < 0.5f) {
                     Box(
                         Modifier
                             .align(Alignment.TopEnd)
@@ -173,16 +197,29 @@ private fun SidebarItem(
                     )
                 }
             }
-            if (expanded) {
+            if (labelAlpha > 0.01f) {
                 Spacer(Modifier.width(12.dp))
-                Text(tab.title, style = Type.nav, color = fg, maxLines = 1)
+                Text(
+                    tab.title,
+                    style = Type.nav,
+                    color = fg,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.graphicsLayer {
+                        alpha = labelAlpha
+                        translationX = (1f - labelAlpha) * -8.dp.toPx()
+                    },
+                )
                 if (fresh > 0) {
                     Spacer(Modifier.weight(1f))
                     Text(
                         if (fresh > 99) "99+" else fresh.toString(),
                         style = Type.badge,
                         color = Color.White,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier
+                            .graphicsLayer { alpha = labelAlpha }
                             .clip(CircleShape)
                             .background(Pal.Accent)
                             .padding(horizontal = 7.dp, vertical = 3.dp),

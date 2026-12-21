@@ -1,5 +1,9 @@
 package app.novatube.ui
 
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.CompositionLocalProvider
 import app.novatube.data.PlayQueue
 import androidx.compose.ui.unit.sp
@@ -63,14 +67,27 @@ fun NovaDialog(
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         CompositionLocalProvider(LocalFocusMemory provides null) {
+        // Weiches Öffnen: Hintergrund blendet ein, das Fenster wächst leicht heran.
+        val appear = remember { Animatable(0f) }
+        LaunchedEffect(Unit) { appear.animateTo(1f, tween(280, easing = Motion.decelerate)) }
         Box(
             Modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    alpha = appear.value
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                }
                 .background(Color(0xB3000000)),
             contentAlignment = Alignment.Center,
         ) {
             Column(
                 Modifier
+                    .graphicsLayer {
+                        val k = 0.94f + 0.06f * appear.value
+                        scaleX = k
+                        scaleY = k
+                        translationY = (1f - appear.value) * 16.dp.toPx()
+                    }
                     .width(width)
                     .heightIn(max = 600.dp)
                     .background(Color(0xFF1B1B26), RoundedCornerShape(18.dp))

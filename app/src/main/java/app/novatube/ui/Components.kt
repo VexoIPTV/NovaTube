@@ -106,8 +106,8 @@ fun Focusable(
     var focused by remember { mutableStateOf(false) }
     // Merkt sich, dass ein langer Druck schon behandelt wurde, damit beim Loslassen kein Klick folgt.
     val longHandled = remember { BooleanArray(1) }
-    val scale by animateFloatAsState(if (focused) focusedScale else 1f, tween(110), label = "focusScale")
-    val glow by animateFloatAsState(if (focused) 1f else 0f, tween(120), label = "focusGlow")
+    val scale by animateFloatAsState(if (focused) focusedScale else 1f, Motion.focusScale, label = "focusScale")
+    val glow by animateFloatAsState(if (focused) 1f else 0f, tween(200, easing = Motion.decelerate), label = "focusGlow")
     val interaction = remember { MutableInteractionSource() }
     val memory = LocalFocusMemory.current
     val ownRequester = remember { FocusRequester() }
@@ -236,7 +236,7 @@ fun Thumb(
 ) {
     val context = LocalContext.current
     AsyncImage(
-        model = ImageRequest.Builder(context).data(url).crossfade(true).build(),
+        model = ImageRequest.Builder(context).data(url).crossfade(260).build(),
         contentDescription = null,
         contentScale = contentScale,
         modifier = modifier.background(Pal.SurfaceHi),

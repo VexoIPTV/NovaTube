@@ -467,6 +467,14 @@ fun SettingsScreen() {
         }
         item {
             SettingRow(
+                title = "Verbindung testen",
+                subtitle = "Prüft in ein paar Sekunden, ob Videos auf diesem Gerät und in diesem Netz zuverlässig laufen, und erklärt Probleme (z. B. Fehler 403 oder Ruckeln). Das Ergebnis steht auch im Fehlerprotokoll.",
+                value = "Testen",
+                onClick = { dialog = "diagnose" },
+            )
+        }
+        item {
+            SettingRow(
                 title = "Akzentfarbe",
                 subtitle = "Farbe für Fortschrittsbalken, Markierungen und Auswahl.",
                 value = Pal.accentNames[Store.accentTheme.coerceIn(0, Pal.accentNames.size - 1)],
@@ -853,6 +861,7 @@ fun SettingsScreen() {
             )
         }
         "hidden" -> HiddenChannelsDialog(onDismiss = { dialog = null })
+        "diagnose" -> DiagnoseDialog(onDismiss = { dialog = null })
         "log" -> NovaDialog("Fehlerprotokoll", onDismiss = { dialog = null }, width = 760.dp) {
             DialogItem(text = "Schließen", onClick = { dialog = null }, autoFocus = true)
             DialogItem(

@@ -24,6 +24,9 @@ jobs:
       - name: Wrapper ausführbar machen
         run: chmod +x gradlew
 
+      - name: Tests laufen lassen
+        run: ./gradlew testDebugUnitTest --stacktrace
+
       - name: Release-APK bauen
         run: ./gradlew assembleRelease --stacktrace
 

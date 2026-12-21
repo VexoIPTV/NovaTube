@@ -44,6 +44,11 @@ android {
         abortOnError = false
     }
 
+    // Unit-Tests laufen auf dem Build-Rechner: Android-Klassen liefern dort Standardwerte statt Fehler.
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     packaging {
         resources {
             excludes += setOf(
@@ -91,4 +96,8 @@ dependencies {
     implementation(libs.coroutines.android)
 
     implementation(libs.newpipe.extractor)
+
+    // Tests (nur reine Logik, laufen im Build mit)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

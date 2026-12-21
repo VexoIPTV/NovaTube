@@ -38,6 +38,7 @@ import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import app.novatube.data.Dislikes
 import app.novatube.data.SponsorBlock
 import app.novatube.data.Store
+import app.novatube.data.StreamUrlInfo
 import app.novatube.data.VideoItem
 import app.novatube.data.YouTubeRepo
 import kotlinx.coroutines.CancellationException
@@ -771,23 +772,7 @@ class PlayerController(context: Context) {
     private var lockHeight = 0
 
     /** Verrät, warum eine Stream-Adresse abgelehnt wird (ohne persönliche Daten): Client, Ablauf, Token, IP-Art. */
-    private fun describeUrl(uri: Uri): String {
-        val expire = uri.getQueryParameter("expire")?.toLongOrNull()
-        val left = expire?.let { it - System.currentTimeMillis() / 1000L }
-        val validity = when {
-            left == null -> "ohne Ablaufzeit"
-            left > 0L -> "noch ${left / 60L} min gültig"
-            else -> "seit ${-left / 60L} min abgelaufen"
-        }
-        val ip = uri.getQueryParameter("ip")
-        val ipKind = when {
-            ip == null -> "IP unbekannt"
-            ip.contains(':') -> "an IPv6 gebunden"
-            else -> "an IPv4 gebunden"
-        }
-        val pot = if (uri.getQueryParameter("pot") != null) "mit" else "ohne"
-        return "Client ${uri.getQueryParameter("c") ?: "?"}, $validity, $ipKind, $pot PO-Token"
-    }
+    private fun describeUrl(uri: Uri): String = StreamUrlInfo.describe(uri.toString())
 
     /** Holt frische Stream-Adressen und macht an der aktuellen Stelle weiter (statt alle toten Adressen durchzuprobieren). */
     private fun refreshStreams(position: Long, why: String) {

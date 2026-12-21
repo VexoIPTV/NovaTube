@@ -298,6 +298,49 @@ object Store {
         codecPref.value = value
     }
 
+    // ---------- Player-Komfort (Untertitel-Stil, Tonspur, Lautstärke, HDR) ----------
+
+    private val subtitleBackgroundPref = IntPref("subtitleBackground", 1)
+    private val subtitleColorPref = IntPref("subtitleColor", 0)
+    private val audioTrackPref = IntPref("audioTrackPreference", 0)
+    private val loudnessPref = BoolPref("loudnessEq", false)
+    private val hdrPref = BoolPref("preferHdr", true)
+
+    /** Untertitel-Hintergrund: 0 = keiner, 1 = halbtransparent, 2 = schwarz. */
+    val subtitleBackground: Int get() = subtitleBackgroundPref.value
+
+    /** Untertitel-Schriftfarbe: 0 = weiß, 1 = gelb. */
+    val subtitleColor: Int get() = subtitleColorPref.value
+
+    /** Vorgabe für die Tonspur: 0 = Original, 1 = Gerätesprache (wenn es sie gibt). */
+    val audioTrackPreference: Int get() = audioTrackPref.value
+
+    /** Lautstärke angleichen (Kompressor und Begrenzer auf dem Ton des Players). */
+    val loudnessEq: Boolean get() = loudnessPref.value
+
+    /** HDR bevorzugen, wenn Fernseher und Gerät es können. */
+    val preferHdr: Boolean get() = hdrPref.value
+
+    fun setSubtitleBackground(value: Int) {
+        subtitleBackgroundPref.value = value
+    }
+
+    fun setSubtitleColor(value: Int) {
+        subtitleColorPref.value = value
+    }
+
+    fun setAudioTrackPreference(value: Int) {
+        audioTrackPref.value = value
+    }
+
+    fun setLoudnessEq(value: Boolean) {
+        loudnessPref.value = value
+    }
+
+    fun setPreferHdr(value: Boolean) {
+        hdrPref.value = value
+    }
+
     fun setDeArrow(value: Int) {
         deArrowPref.value = value
     }

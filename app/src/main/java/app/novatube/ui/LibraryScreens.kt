@@ -382,8 +382,6 @@ private val heightOptions = listOf(480, 720, 1080, 1440, 2160)
 
 private fun heightLabel(h: Int): String = if (h >= 2160) "4K (2160p)" else "${h}p"
 
-private val subtitleScales = listOf(75, 100, 125, 150, 200)
-
 private val watchedLabels = listOf("Abdunkeln", "Im Abo-Feed ausblenden", "Nicht markieren")
 
 private val codecLabels = listOf("H.264 zuerst (am kompatibelsten)", "VP9 zuerst (effizienter)", "AV1 zuerst (sparsam, neuere Geräte)")
@@ -441,6 +439,8 @@ fun SettingsScreen() {
                 onClick = { Store.setCodecPreference((Store.codecPreference + 1) % 3) },
             )
         }
+        // Player-Komfort: Tonspur, Untertitel-Stil, Lautstärke angleichen, HDR (siehe PlayerComfort.kt)
+        playerComfortSettingItems()
         item {
             SettingRow(
                 title = "Shorts ausblenden",
@@ -558,17 +558,6 @@ fun SettingsScreen() {
                 subtitle = "Stellt den Fernseher auf die Bildrate des Videos (24/25/30/50/60 Hz). Der Bildschirm kann dabei kurz schwarz werden.",
                 value = if (Store.autoFrameRate) "An" else "Aus",
                 onClick = { Store.setAutoFrameRate(!Store.autoFrameRate) },
-            )
-        }
-        item {
-            SettingRow(
-                title = "Untertitelgröße",
-                subtitle = "Größe des Untertiteltexts im Player.",
-                value = "${Store.subtitleScale} %",
-                onClick = {
-                    val index = subtitleScales.indexOf(Store.subtitleScale)
-                    Store.setSubtitleScale(subtitleScales[(index + 1) % subtitleScales.size])
-                },
             )
         }
         item {

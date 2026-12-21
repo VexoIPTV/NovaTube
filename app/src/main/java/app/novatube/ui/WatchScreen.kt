@@ -110,10 +110,13 @@ import app.novatube.remote.RemoteBus
 import app.novatube.player.FrameRate
 import app.novatube.player.PlaybackService
 import app.novatube.player.PlayerController
+import app.novatube.player.PlaylistRepeat
+import app.novatube.player.RepeatLogic
+import app.novatube.player.SubtitleStyle
 import app.novatube.player.PlaybackPlan
 import kotlinx.coroutines.delay
 
-private enum class Panel { Quality, Speed, Subtitles, Related, More, Chapters, Sleep, Info, Playlists, Comments, Queue, Description }
+private enum class Panel { Quality, Speed, Subtitles, Related, More, Chapters, Sleep, Info, Playlists, Comments, Queue, Description, Audio }
 
 /** Geladene Kommentare zu einem Video; wird nur gefüllt, solange das Kommentar-Fenster offen ist. */
 private class CommentsState(private val url: String) {
@@ -305,7 +308,13 @@ fun WatchScreen(
     val queuePrevious = if (queue != null && queueIndex > 0) queue.getOrNull(queueIndex - 1) else null
     // Was der Nutzer sich vorgemerkt hat, kommt vor Playlist und Vorschlägen.
     val userNext = PlayQueue.items.firstOrNull { it.id != video.id }
-    val next = userNext ?: queueNext ?: if (queue != null && queueIndex >= 0) null else related.firstOrNull()
+    // Wiederholen (Playlist): ist die Playlist durch, geht es wieder von vorn los.
+    val playlistKey = remember(queue) {
+        if (queue != null && queue.size >= 2) RepeatLogic.playlistKey(queue.map { it.id }) else null
+    }
+    val wrapNext = if (PlaylistRepeat.isActive(playlistKey) && queue != null) queue.firstOrNull { it.id != video.id } else null
+    val next = userNext ?: queueNext ?: if (queue != null && queueIndex >= 0) wrapNext else related.firstOrNull()
+    LaunchedEffect(playlistKey) { if (playlistKey == null) PlaylistRepeat.clear() }
     val showNext = ended && error == null && Store.autoplay && next != null && !cancelNext && plan?.isLive != true
 
     // ---------- Lebenszyklus ----------
@@ -492,7 +501,10 @@ fun WatchScreen(
                 focusTick += 1
             }
             controlsVisible && error == null && !ended && !loading -> controlsVisible = false
-            else -> onBack()
+            else -> {
+                PlaylistRepeat.clear()
+                onBack()
+            }
         }
     }
 
@@ -688,6 +700,7 @@ fun WatchScreen(
             update = {
                 it.keepScreenOn = true
                 it.subtitleView?.setFractionalTextSize(0.06f * Store.subtitleScale / 100f)
+                it.subtitleView?.setStyle(SubtitleStyle.caption())
                 it.resizeMode = when (Store.aspectMode) {
                     1 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                     2 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
@@ -789,6 +802,7 @@ fun WatchScreen(
                 video = video,
                 controller = controller,
                 related = related,
+                playlistKey = playlistKey,
                 onClose = { closePanel() },
                 onOpenVideo = onOpenVideo,
                 onSwitch = {
@@ -847,7 +861,10 @@ fun WatchScreen(
                         primary = true,
                     )
                     Spacer(Modifier.width(12.dp))
-                    NovaButton(text = "Zurück", onClick = onBack)
+                    NovaButton(text = "Zurück", onClick = {
+                        PlaylistRepeat.clear()
+                        onBack()
+                    })
                 }
 
                 // YouTube ändert sich laufend: Gibt es eine neuere App-Version, wird sie hier gleich angeboten.
@@ -1408,6 +1425,7 @@ private fun SidePanel(
     video: VideoItem,
     controller: PlayerController,
     related: List<VideoItem>,
+    playlistKey: String?,
     onClose: () -> Unit,
     onOpenVideo: (VideoItem) -> Unit,
     onSwitch: (Panel) -> Unit,
@@ -1435,6 +1453,7 @@ private fun SidePanel(
         Panel.Playlists -> "Zu Playlist hinzufügen"
         Panel.Queue -> "Warteschlange"
         Panel.Description -> "Beschreibung"
+        Panel.Audio -> "Tonspur"
         Panel.Comments -> "Kommentare" + if (comments.total > 0) " (" + Fmt.count(comments.total.toLong()) + ")" else ""
     }
 
@@ -1446,6 +1465,7 @@ private fun SidePanel(
             if (label == null) 0 else (plan?.subtitles?.indexOfFirst { it.label == label } ?: -1) + 1
         }
         Panel.Chapters -> controller.chapters.indexOf(controller.currentChapter).coerceAtLeast(0)
+        Panel.Audio -> comfortAudioStartIndex(controller)
         Panel.Sleep, Panel.Related, Panel.More, Panel.Info, Panel.Playlists, Panel.Comments, Panel.Queue, Panel.Description -> 0
     }
 
@@ -1528,7 +1548,9 @@ private fun SidePanel(
                             focusRequester = if (index + 1 == startIndex) initial else null,
                         )
                     }
+                    comfortSubtitleStyleItems()
                 }
+                Panel.Audio -> comfortAudioItems(controller, initial, startIndex, onClose)
                 Panel.Related -> {
                     itemsIndexed(related) { index, item ->
                         CompactVideoRow(
@@ -1589,6 +1611,7 @@ private fun SidePanel(
                             null,
                         )
                     }
+                    comfortMoreItems(controller, playlistKey) { onSwitch(Panel.Audio) }
                     item {
                         PanelItem(
                             "Schlaf-Timer" + if (controller.sleepEndsAt > 0L) " · " + sleepText(controller.sleepLeftMs) else "",
@@ -1818,7 +1841,7 @@ private fun SidePanel(
 }
 
 @Composable
-private fun PanelItem(
+internal fun PanelItem(
     text: String,
     selected: Boolean,
     onClick: () -> Unit,

@@ -158,11 +158,13 @@ private fun TabEnter(tab: Tab, content: @Composable () -> Unit) {
     }
 }
 
-/** Oberste Ebene: zuerst die Profilauswahl (falls nötig), dann die eigentliche App. */
+/** Oberste Ebene: zuerst die Profilauswahl (falls nötig), beim ersten Start der Einrichtungs-Assistent, dann die App. */
 @Composable
 fun NovaRoot() {
     if (Profiles.picking) {
         ProfilePicker(canCancel = Profiles.cancelable, onDone = {})
+    } else if (!Store.onboardingDone) {
+        Onboarding()
     } else {
         NovaMain()
     }

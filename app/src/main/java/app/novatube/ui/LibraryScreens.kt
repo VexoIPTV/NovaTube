@@ -631,6 +631,25 @@ fun SettingsScreen() {
                 )
             }
         }
+        // Handy verbinden (QR-Code) und Einrichtungs-Assistent
+        if (RemoteServer.running) {
+            item {
+                SettingRow(
+                    title = "Handy verbinden",
+                    subtitle = "Zeigt einen QR-Code mit der Adresse der Fernbedienung. Die PIN gibst du am Handy selbst ein.",
+                    value = "QR-Code zeigen",
+                    onClick = { dialog = "phone" },
+                )
+            }
+        }
+        item {
+            SettingRow(
+                title = "Einrichtung erneut starten",
+                subtitle = "Der Assistent vom ersten Start: Aussehen, Wiedergabe und Abos übernehmen.",
+                value = "Starten",
+                onClick = { Store.setOnboardingDone(false) },
+            )
+        }
         item {
             SettingRow(
                 title = "Profil wechseln",
@@ -696,6 +715,8 @@ fun SettingsScreen() {
                         Store.setRemoteEnabled(true)
                         RemoteServer.sync()
                     }
+                    // Mit QR-Code, damit man die Seite am Handy nicht abtippen muss.
+                    dialog = "phone"
                 },
             )
         }
@@ -853,6 +874,7 @@ fun SettingsScreen() {
             )
         }
         "hidden" -> HiddenChannelsDialog(onDismiss = { dialog = null })
+        "phone" -> PhoneConnectDialog(onDismiss = { dialog = null })
         "log" -> NovaDialog("Fehlerprotokoll", onDismiss = { dialog = null }, width = 760.dp) {
             DialogItem(text = "Schließen", onClick = { dialog = null }, autoFocus = true)
             DialogItem(

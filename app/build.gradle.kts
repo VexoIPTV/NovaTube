@@ -91,4 +91,7 @@ dependencies {
     implementation(libs.coroutines.android)
 
     implementation(libs.newpipe.extractor)
+
+    // QR-Code für die Handy-Fernbedienung (reine Java-Bibliothek)
+    implementation("com.google.zxing:core:3.5.3")
 }

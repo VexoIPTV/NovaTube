@@ -49,13 +49,13 @@ object Store {
         }
     }
 
-    class IntPref(private val key: String, private val default: Int) : Pref() {
+    class IntPref(private val key: String, private val default: Int, private val device: Boolean = false) : Pref() {
         private val state = mutableIntStateOf(default)
         var value: Int
             get() = state.intValue
             set(v) {
                 state.intValue = v
-                prefs.edit().putInt(key, v).apply()
+                (if (device) devicePrefs else prefs).edit().putInt(key, v).apply()
             }
 
         init {
@@ -63,7 +63,7 @@ object Store {
         }
 
         override fun load(p: SharedPreferences) {
-            state.intValue = p.getInt(key, default)
+            state.intValue = (if (device) devicePrefs else p).getInt(key, default)
         }
     }
 
@@ -106,6 +106,11 @@ object Store {
     private val personalHomePref = BoolPref("personalHome", true)
     private val accentPref = IntPref("accentTheme", 0)
     private val oledPref = BoolPref("oledBlack", false)
+    // Darstellung am Fernseher: gehört zum Gerät, nicht zum Profil, und kommt nicht ins Backup.
+    private val motionLevelPref = IntPref("motionLevel", 0, device = true)
+    private val uiScalePref = IntPref("uiScalePercent", 100, device = true)
+    private val overscanPref = IntPref("overscanDp", 0, device = true)
+    private val confirmExitPref = BoolPref("confirmExit", true, device = true)
     private val autoQualityPref = BoolPref("autoQuality", true)
     private val remotePref = BoolPref("remoteEnabled", false, device = true)
     private val remotePinPref = StringPref("remotePin", "", device = true)
@@ -149,6 +154,34 @@ object Store {
 
     fun setOledBlack(value: Boolean) {
         oledPref.value = value
+    }
+
+    /** Animations-Stufe: 0 Voll, 1 Reduziert, 2 Aus. */
+    val motionLevel: Int get() = motionLevelPref.value
+
+    fun setMotionLevel(value: Int) {
+        motionLevelPref.value = value
+    }
+
+    /** Größe der Oberfläche in Prozent (90, 100, 115 oder 130). */
+    val uiScalePercent: Int get() = uiScalePref.value
+
+    fun setUiScalePercent(value: Int) {
+        uiScalePref.value = value
+    }
+
+    /** Randabstand in dp (0, 16, 32 oder 48) für Fernseher, die an den Bildkanten abschneiden. */
+    val overscanDp: Int get() = overscanPref.value
+
+    fun setOverscanDp(value: Int) {
+        overscanPref.value = value
+    }
+
+    /** Auf der Startseite zweimal Zurück drücken, um die App zu beenden. */
+    val confirmExit: Boolean get() = confirmExitPref.value
+
+    fun setConfirmExit(value: Boolean) {
+        confirmExitPref.value = value
     }
 
     /** Angefangene Videos auf dem Startbildschirm von Android TV zeigen. */

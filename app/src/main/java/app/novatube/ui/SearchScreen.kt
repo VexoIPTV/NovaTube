@@ -421,6 +421,7 @@ fun SearchField(
     val keyboard = LocalSoftwareKeyboardController.current
     val borderColor by animateColorAsState(
         if (focused) Pal.AccentSoft else Color(0x33FFFFFF),
+        animationSpec = Motion.spring(dampingRatio = 1f, stiffness = 1500f),
         label = "searchBorder",
     )
     val shape = RoundedCornerShape(26.dp)

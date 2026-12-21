@@ -107,7 +107,7 @@ fun Focusable(
     // Merkt sich, dass ein langer Druck schon behandelt wurde, damit beim Loslassen kein Klick folgt.
     val longHandled = remember { BooleanArray(1) }
     val scale by animateFloatAsState(if (focused) focusedScale else 1f, Motion.focusScale, label = "focusScale")
-    val glow by animateFloatAsState(if (focused) 1f else 0f, tween(200, easing = Motion.decelerate), label = "focusGlow")
+    val glow by animateFloatAsState(if (focused) 1f else 0f, Motion.tween(200, Motion.decelerate), label = "focusGlow")
     val interaction = remember { MutableInteractionSource() }
     val memory = LocalFocusMemory.current
     val ownRequester = remember { FocusRequester() }
@@ -122,7 +122,7 @@ fun Focusable(
             // Schatten nur beim vergrößerten, fokussierten Element und mit fester Stärke:
             // ein ständig animierter Schatten ist auf schwächeren Fernsehern der größte Ruckler.
             .then(
-                if (focused && focusedScale > 1f) {
+                if (focused && focusedScale > 1f && Motion.shadows) {
                     Modifier.shadow(
                         elevation = 14.dp,
                         shape = shape,
@@ -209,7 +209,7 @@ fun NovaButton(
                 primary -> Pal.Accent
                 else -> Color(0x33FFFFFF)
             },
-            tween(140),
+            Motion.tween(140),
             label = "buttonBg",
         )
         val fg = if (focused) Color(0xFF0B0B14) else Pal.Text
@@ -236,7 +236,7 @@ fun Thumb(
 ) {
     val context = LocalContext.current
     AsyncImage(
-        model = ImageRequest.Builder(context).data(url).crossfade(260).build(),
+        model = ImageRequest.Builder(context).data(url).crossfade(Motion.duration(260)).build(),
         contentDescription = null,
         contentScale = contentScale,
         modifier = modifier.background(Pal.SurfaceHi),
@@ -290,6 +290,15 @@ fun rememberPulse(): State<Float> {
 /** Ladeplatzhalter mit einem hellen Streifen, der von links nach rechts wandert. */
 @Composable
 fun Skeleton(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(12.dp)) {
+    // Bei „Reduziert“ und „Aus“ bleibt der Platzhalter ruhig, ohne wandernden Streifen.
+    if (!Motion.shimmer) {
+        Box(
+            modifier
+                .clip(shape)
+                .background(Pal.Surface),
+        )
+        return
+    }
     val transition = rememberInfiniteTransition(label = "shimmer")
     val sweep by transition.animateFloat(
         initialValue = -0.6f,

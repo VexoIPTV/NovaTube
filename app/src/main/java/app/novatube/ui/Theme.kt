@@ -49,14 +49,17 @@ object Type {
 
 @Composable
 fun NovaTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Pal.Accent,
-            background = Pal.Bg,
-            surface = Pal.Surface,
-            onBackground = Pal.Text,
-            onSurface = Pal.Text,
-        ),
-        content = content,
-    )
+    // Größe der Oberfläche (Einstellung): skaliert alles unterhalb gleichmäßig.
+    ProvideUiScale {
+        MaterialTheme(
+            colorScheme = darkColorScheme(
+                primary = Pal.Accent,
+                background = Pal.Bg,
+                surface = Pal.Surface,
+                onBackground = Pal.Text,
+                onSurface = Pal.Text,
+            ),
+            content = content,
+        )
+    }
 }

@@ -7,6 +7,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusRestorer
@@ -82,13 +84,14 @@ private fun nextRouteUid(): Long = routeUidCounter++
 /** Eine Ebene im Navigationsstapel: aktiv sichtbar und bedienbar, sonst unsichtbar mit gemerktem Fokus. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RouteLayer(active: Boolean, fade: Boolean, content: @Composable () -> Unit) {
+private fun RouteLayer(active: Boolean, fade: Boolean, inset: Dp = 0.dp, content: @Composable () -> Unit) {
     val memory = remember { FocusMemory() }
     var wasCovered by remember { mutableStateOf(false) }
     // Neue und wieder aufgedeckte Bildschirme blenden ein, neue steigen dabei leicht von unten auf.
     // Videos nicht: Die Videofläche verträgt keine Überblendung.
-    val visibility = remember { Animatable(if (fade) 0f else 1f) }
-    val rise = remember { Animatable(if (fade) 0f else 1f) }
+    // Bei „Reduziert“ ohne Aufsteigen, bei „Aus“ sofort da.
+    val visibility = remember { Animatable(if (fade && Motion.enabled) 0f else 1f) }
+    val rise = remember { Animatable(if (fade && Motion.rise) 0f else 1f) }
     LaunchedEffect(active) {
         if (!active) {
             wasCovered = true
@@ -104,15 +107,20 @@ private fun RouteLayer(active: Boolean, fade: Boolean, content: @Composable () -
                     memory.restore()
                 }
             }
-            if (!fade) {
+            if (!fade || !Motion.enabled) {
                 visibility.snapTo(1f)
+                rise.snapTo(1f)
             } else if (returning) {
                 rise.snapTo(1f)
-                visibility.animateTo(1f, tween(260, easing = Motion.decelerate))
+                visibility.animateTo(1f, Motion.tween(260, Motion.decelerate))
             } else {
                 coroutineScope {
-                    launch { rise.animateTo(1f, tween(420, easing = Motion.decelerate)) }
-                    visibility.animateTo(1f, tween(300, easing = Motion.decelerate))
+                    if (Motion.rise) {
+                        launch { rise.animateTo(1f, Motion.tween(420, Motion.decelerate)) }
+                    } else {
+                        rise.snapTo(1f)
+                    }
+                    visibility.animateTo(1f, Motion.tween(300, Motion.decelerate))
                 }
             }
         }
@@ -131,7 +139,9 @@ private fun RouteLayer(active: Boolean, fade: Boolean, content: @Composable () -
                     // Nur die Deckkraft ändern, ohne die ganze Ebene in einen Zwischenspeicher zu zeichnen.
                     compositingStrategy = CompositingStrategy.ModulateAlpha
                 }
-                .then(if (active) Modifier else Modifier.focusProperties { canFocus = false }),
+                .then(if (active) Modifier else Modifier.focusProperties { canFocus = false })
+                // Randabstand für Fernseher mit Overscan (der Hintergrund bleibt vollflächig).
+                .padding(inset),
         ) {
             content()
         }
@@ -142,14 +152,14 @@ private fun RouteLayer(active: Boolean, fade: Boolean, content: @Composable () -
 @Composable
 private fun TabEnter(tab: Tab, content: @Composable () -> Unit) {
     key(tab) {
-        val progress = remember { Animatable(0f) }
-        LaunchedEffect(Unit) { progress.animateTo(1f, tween(340, easing = Motion.decelerate)) }
+        val progress = remember { Animatable(if (Motion.enabled) 0f else 1f) }
+        LaunchedEffect(Unit) { progress.animateTo(1f, Motion.tween(340, Motion.decelerate)) }
         Box(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
                     alpha = progress.value
-                    translationY = (1f - progress.value) * 18.dp.toPx()
+                    translationY = if (Motion.rise) (1f - progress.value) * 18.dp.toPx() else 0f
                     compositingStrategy = CompositingStrategy.ModulateAlpha
                 },
         ) {
@@ -271,16 +281,38 @@ private fun NovaMain() {
         stack.add(Route.Playlist(PlaylistRef.Remote(url)))
     }
 
+    // „Nochmal Zurück zum Beenden“: Auf der Startseite zeigt das erste Zurück einen Hinweis,
+    // erst das zweite Zurück innerhalb von 2,5 Sekunden beendet die App (abschaltbar in den Einstellungen).
+    var exitHintAt by remember { mutableLongStateOf(ExitConfirm.NONE) }
+    LaunchedEffect(exitHintAt) {
+        if (exitHintAt != ExitConfirm.NONE) {
+            delay(ExitConfirm.WINDOW_MS)
+            exitHintAt = ExitConfirm.NONE
+        }
+    }
+    // Wer zwischendurch woanders hingeht, fängt beim nächsten Zurück wieder von vorn an.
+    LaunchedEffect(stack.size, current) { exitHintAt = ExitConfirm.NONE }
+
     BackHandler {
         val top = stack.last()
         if (stack.size > 1) {
             stack.removeAt(stack.lastIndex)
         } else if (top is Route.Main && top.tab != Tab.Home) {
             stack[0] = Route.Main(Tab.Home)
+        } else if (Store.confirmExit) {
+            val now = SystemClock.uptimeMillis()
+            if (ExitConfirm.isConfirmed(exitHintAt, now)) {
+                activity?.finish()
+            } else {
+                exitHintAt = now
+            }
         } else {
             activity?.finish()
         }
     }
+
+    // Randabstand für Fernseher mit Overscan (gilt nicht im Player: Das Video füllt weiter alles).
+    val overscan = rememberOverscanPadding()
 
     // Hält man eine Pfeiltaste, kommen die Wiederholungen oft schneller, als der Fernseher die Bewegung zeichnen kann.
     // Außerhalb des Players werden sie auf etwa alle 90 ms begrenzt, damit der Fokus gleichmäßig läuft statt zu springen.
@@ -326,7 +358,7 @@ private fun NovaMain() {
             val active = index == topIndex
             if (!active && (route is Route.Watch || topIndex - index > 2)) continue
             key(route.uid) {
-                RouteLayer(active, fade = route !is Route.Watch) {
+                RouteLayer(active, fade = route !is Route.Watch, inset = if (route is Route.Watch) 0.dp else overscan) {
         when (route) {
             is Route.Main -> {
                 Box(Modifier.fillMaxSize()) {
@@ -431,8 +463,13 @@ private fun NovaMain() {
 
         val update = Updater.available
         if (update != null && Updater.announce && current is Route.Main) {
-            UpdateBanner(update.versionName, Modifier.align(Alignment.TopEnd))
+            UpdateBanner(update.versionName, Modifier.align(Alignment.TopEnd).padding(overscan))
         }
+
+        ExitHint(
+            visible = exitHintAt != ExitConfirm.NONE && current is Route.Main,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = overscan + 36.dp),
+        )
     }
     }
 }

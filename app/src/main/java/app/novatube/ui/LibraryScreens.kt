@@ -465,6 +465,8 @@ fun SettingsScreen() {
                 onClick = { Store.setWatchedMode((Store.watchedMode + 1) % 3) },
             )
         }
+        // Animationen, Größe, Bildrand, Beenden (eigener Block in UiSettings.kt)
+        uiSettingItems()
         item {
             SettingRow(
                 title = "Akzentfarbe",
@@ -869,7 +871,7 @@ fun SettingsScreen() {
 }
 
 @Composable
-private fun SettingRow(
+internal fun SettingRow(
     title: String,
     subtitle: String?,
     value: String,

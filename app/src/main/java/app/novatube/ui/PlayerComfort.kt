@@ -40,7 +40,7 @@ fun LazyListScope.comfortMoreItems(
             kind != RepeatKind.OFF,
             {
                 val next = RepeatLogic.next(kind, canOne = !controller.isLive, canPlaylist = playlistKey != null)
-                controller.setRepeatOne(next == RepeatKind.ONE)
+                controller.changeRepeatOne(next == RepeatKind.ONE)
                 PlaylistRepeat.set(if (next == RepeatKind.PLAYLIST) playlistKey else null)
                 if (next == RepeatKind.PLAYLIST && !Store.autoplay) {
                     controller.announce("Autoplay ist aus: die Playlist läuft nicht von selbst weiter")

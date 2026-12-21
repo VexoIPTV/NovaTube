@@ -1017,7 +1017,7 @@ class PlayerController(context: Context) {
     // ---------- Player-Komfort ----------
 
     /** Schaltet „Dieses Video wiederholen“ ein oder aus (ExoPlayer spielt dann am Ende wieder von vorn). */
-    fun setRepeatOne(on: Boolean) {
+    fun changeRepeatOne(on: Boolean) {
         repeatOne = on
         try {
             player.repeatMode = if (on) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF

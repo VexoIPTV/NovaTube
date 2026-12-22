@@ -3,13 +3,14 @@
 YouTube-Client nur für **Android TV** (Kotlin, Jetpack Compose, Media3/ExoPlayer, NewPipeExtractor).
 Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
 
-> **Stand (2.0.3):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
+> **Stand (2.0.4):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
 > (Startseite nach dem Verlauf, automatische Qualität, Kanal-Gruppen, Kapitel mit Vorschaubildern, Warteschlange, Fehlerprotokoll, Reihe „Ähnliche Videos“ im Player, Weiterschauen auf dem Startbildschirm, Menü bei langem OK, Profile und PIN, Kommentare, Abo-Import, Hintergrund-Wiedergabe, automatische Bildrate,
 > Handy-Fernbedienung, Auto-Update, DeArrow-Bilder).
 > Rechne mit Fehlerbehebung nach den ersten Tests auf dem Gerät.
 
 ## Funktionen
 
+- **Schneller zum Kanal (2.0.4):** Im Player gibt es in der Steuerleiste einen Knopf „Kanal“. Im Menü einer Videokarte (OK lange drücken) steht „Zum Kanal“ jetzt ganz oben und hat sofort den Fokus. Wird der Speicher knapp, steht das im Fehlerprotokoll.
 - **Robuster im Alltag (2.0.3):** Das Laden der Videoinfos bricht nach 30 Sekunden mit klarer Meldung ab. Kehrt das Netz nach einem Ausfall zurück, laden Fehlerseiten und das Video von selbst neu. Kurze Aussetzer in Suche, Kanälen und Listen werden einmal wiederholt. Ändert YouTube etwas, sagt die App das verständlich und sucht ein Update. Ein beschädigter Eintrag in Verlauf, Abos oder Playlists macht nicht mehr die ganze Liste leer (der Rohtext bleibt als „.defekt“ erhalten), und der Verlauf wird beim Schauen seltener komplett neu geschrieben. Stürzt die App zweimal kurz nach dem Start ab, setzt der sichere Start Größe, Bildrand, Animationen, HDR und Lautstärke-Angleichung zurück; nach einem Absturz zeigt die App einen Hinweis. Das Update wird erst als vollständige Datei abgelegt.
 - **Erholung bei Verbindungsaussetzern:** Kommt vom Videoserver gar keine Antwort (WLAN-Aussetzer, Standby), verwirft der Player einmal die alten Verbindungen und holt frische Adressen, statt alle Versuche nacheinander in die Zeitgrenze laufen zu lassen. Das Ladeprotokoll nennt jetzt die Fehlerart.
 - **Verbindung testen** (Einstellungen): prüft Netz, Videoserver, Tempo, IPv4/IPv6-Bindung der Stream-Adresse und die Decoder des Geräts, zeigt eine Ampel mit Empfehlung und schreibt das Ergebnis ins Fehlerprotokoll.

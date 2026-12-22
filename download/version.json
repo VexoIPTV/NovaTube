@@ -1,5 +1,5 @@
 {
-  "versionCode": 26,
-  "versionName": "2.0.3",
-  "notes": "Robuster: Zeitgrenze beim Laden, Neustart nach Netzausfall, sicherer Start nach Abstürzen, Verlauf und Abos geschützt"
+  "versionCode": 27,
+  "versionName": "2.0.4",
+  "notes": "Neuer Knopf Kanal im Player, Zum Kanal steht im Videomenü ganz oben, Speicherwarnungen im Fehlerprotokoll"
 }

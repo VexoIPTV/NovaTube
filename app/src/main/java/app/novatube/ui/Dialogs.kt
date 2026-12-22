@@ -423,13 +423,24 @@ fun VideoMenu(video: VideoItem, onDismiss: () -> Unit) {
         val later = Store.inPlaylist(Store.LATER_ID, video.id)
         val channelUrl = video.channelUrl
         NovaDialog(video.title, onDismiss) {
+            // Der Weg zum Kanal steht ganz oben und hat den Fokus: einmal lang OK drücken, dann OK.
+            if (channelUrl != null) {
+                DialogItem(
+                    text = "Zum Kanal" + if (video.channel.isNotBlank()) " „" + video.channel + "“" else "",
+                    onClick = {
+                        onDismiss()
+                        openChannel(channelUrl)
+                    },
+                    autoFocus = true,
+                )
+            }
             DialogItem(
                 text = if (later) "Aus „Später ansehen“ entfernen" else "Später ansehen",
                 onClick = {
                     Store.togglePlaylistVideo(Store.LATER_ID, video)
                     onDismiss()
                 },
-                autoFocus = true,
+                autoFocus = channelUrl == null,
             )
             val first = PlayQueue.items.firstOrNull()?.id == video.id
             val queued = PlayQueue.contains(video.id)
@@ -448,13 +459,6 @@ fun VideoMenu(video: VideoItem, onDismiss: () -> Unit) {
             }
             DialogItem(text = "Zu Playlist hinzufügen …", onClick = { choosingPlaylist = true })
             if (channelUrl != null) {
-                DialogItem(
-                    text = "Zum Kanal" + if (video.channel.isNotBlank()) " „" + video.channel + "“" else "",
-                    onClick = {
-                        onDismiss()
-                        openChannel(channelUrl)
-                    },
-                )
                 DialogItem(
                     text = "Kanal ausblenden",
                     onClick = {

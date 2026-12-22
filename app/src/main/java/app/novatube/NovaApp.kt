@@ -18,6 +18,27 @@ import java.util.Locale
 
 class NovaApp : Application(), ImageLoaderFactory {
 
+    private var lastMemoryNote = 0L
+
+    /**
+     * Wird der Speicher knapp, steht das im Fehlerprotokoll (höchstens alle 30 Sekunden). Ein vom System beendeter
+     * Prozess hinterlässt sonst keine Spur; so lässt sich ein plötzliches Zurückspringen besser einordnen.
+     */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level != TRIM_MEMORY_RUNNING_LOW && level != TRIM_MEMORY_RUNNING_CRITICAL) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastMemoryNote < 30_000L) return
+        lastMemoryNote = now
+        val runtime = Runtime.getRuntime()
+        CrashLog.note(
+            "Speicher knapp",
+            "Stufe " + (if (level == TRIM_MEMORY_RUNNING_CRITICAL) "kritisch" else "niedrig") +
+                ", App belegt " + (runtime.totalMemory() - runtime.freeMemory()) / 1_048_576L + " MB von höchstens " +
+                runtime.maxMemory() / 1_048_576L + " MB",
+        )
+    }
+
     override fun onCreate() {
         super.onCreate()
         StartGuard.begin(this)

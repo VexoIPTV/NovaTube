@@ -1082,6 +1082,10 @@ private fun ControlsOverlay(
                     }
                 }
                 Spacer(Modifier.weight(1f))
+                if (!channelUrl.isNullOrBlank()) {
+                    NovaButton("Kanal", { onOpenChannel(channelUrl) })
+                    Spacer(Modifier.width(8.dp))
+                }
                 if (plan != null && plan.qualities.isNotEmpty()) {
                     NovaButton("Qualität", { onOpenPanel(Panel.Quality) })
                     Spacer(Modifier.width(8.dp))

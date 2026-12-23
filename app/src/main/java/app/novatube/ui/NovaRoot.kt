@@ -88,7 +88,13 @@ private fun nextRouteUid(): Long = routeUidCounter++
 /** Eine Ebene im Navigationsstapel: aktiv sichtbar und bedienbar, sonst unsichtbar mit gemerktem Fokus. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RouteLayer(active: Boolean, fade: Boolean, inset: Dp = 0.dp, content: @Composable () -> Unit) {
+private fun RouteLayer(
+    active: Boolean,
+    fade: Boolean,
+    inset: Dp = 0.dp,
+    hideDelayMs: Long = 0L,
+    content: @Composable () -> Unit,
+) {
     val memory = remember { FocusMemory() }
     var wasCovered by remember { mutableStateOf(false) }
     // Neue und wieder aufgedeckte Bildschirme blenden ein, neue steigen dabei leicht von unten auf.
@@ -99,6 +105,9 @@ private fun RouteLayer(active: Boolean, fade: Boolean, inset: Dp = 0.dp, content
     LaunchedEffect(active) {
         if (!active) {
             wasCovered = true
+            // Öffnet sich darüber ein Video, bleibt die Ebene noch kurz sichtbar: Der schwarze Vorhang des Players
+            // blendet darüber ein, danach wird sie ausgeblendet. Den Fokus verliert sie sofort.
+            if (hideDelayMs > 0L) delay(hideDelayMs)
             visibility.snapTo(0f)
             rise.snapTo(1f)
         } else {
@@ -378,7 +387,12 @@ private fun NovaMain() {
             val active = index == topIndex
             if (!active && (route is Route.Watch || topIndex - index > 2)) continue
             key(route.uid) {
-                RouteLayer(active, fade = route !is Route.Watch, inset = if (route is Route.Watch) 0.dp else overscan) {
+                RouteLayer(
+                    active,
+                    fade = route !is Route.Watch,
+                    inset = if (route is Route.Watch) 0.dp else overscan,
+                    hideDelayMs = if (!active && stack[topIndex] is Route.Watch) Motion.watchEntryHoldMs() else 0L,
+                ) {
         when (route) {
             is Route.Main -> {
                 Box(Modifier.fillMaxSize()) {

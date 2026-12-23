@@ -1,5 +1,5 @@
 {
-  "versionCode": 27,
-  "versionName": "2.0.4",
-  "notes": "Neuer Knopf Kanal im Player, Zum Kanal steht im Videomenü ganz oben, Speicherwarnungen im Fehlerprotokoll"
+  "versionCode": 28,
+  "versionName": "2.0.5",
+  "notes": "Weicheres Spulen: Leiste und Vorschaubild gleiten, Video öffnet mit sanftem Übergang, Puffer-Kreisel blinkt nicht mehr"
 }

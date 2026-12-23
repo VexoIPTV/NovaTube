@@ -120,6 +120,55 @@ object Motion {
         MotionLevel.Off -> ExitTransition.None
     }
 
+    // ---------- Video öffnen und Spulen ----------
+
+    /** Dauer des Einblendens beim Öffnen eines Videos (schwarzer Vorhang über der Liste). */
+    const val WATCH_ENTRY_MS = 320
+
+    /** Verlauf des Vorhangs beim Öffnen eines Videos. Bei „Aus“ sofort fertig. */
+    fun watchEntry(): FiniteAnimationSpec<Float> = tween(WATCH_ENTRY_MS, decelerate)
+
+    /** So lange bleibt die Liste unter dem Vorhang noch sichtbar, bevor sie ausgeblendet wird. */
+    fun watchEntryHoldMs(): Long = duration(WATCH_ENTRY_MS + 60).toLong()
+
+    /** Vorschaubild und Titel beim Laden eines Videos: kommen über den Vorhang, ohne eigene Einblendung. */
+    fun loadingEnter(): EnterTransition = EnterTransition.None
+
+    /** Vorschaubild und Titel verschwinden weich, sobald das Video bereit ist. */
+    fun loadingExit(): ExitTransition = when (level) {
+        MotionLevel.Full -> fadeOut(composeTween(320))
+        MotionLevel.Reduced -> fadeOut(composeTween(140))
+        MotionLevel.Off -> ExitTransition.None
+    }
+
+    /** Lade-Kreisel im Player erscheint. */
+    fun spinnerEnter(): EnterTransition = when (level) {
+        MotionLevel.Off -> EnterTransition.None
+        else -> fadeIn(composeTween(duration(180)))
+    }
+
+    /** Lade-Kreisel im Player verschwindet. */
+    fun spinnerExit(): ExitTransition = when (level) {
+        MotionLevel.Off -> ExitTransition.None
+        else -> fadeOut(composeTween(duration(220)))
+    }
+
+    /** Vorschaubild über der Suchleiste erscheint beim Spulen. */
+    fun previewEnter(): EnterTransition = when (level) {
+        MotionLevel.Full ->
+            fadeIn(composeTween(170, easing = decelerate)) +
+                slideInVertically(composeTween(220, easing = decelerate)) { it / 5 }
+        MotionLevel.Reduced -> fadeIn(composeTween(90))
+        MotionLevel.Off -> EnterTransition.None
+    }
+
+    /** Vorschaubild über der Suchleiste verschwindet nach dem Spulen. */
+    fun previewExit(): ExitTransition = when (level) {
+        MotionLevel.Full -> fadeOut(composeTween(200))
+        MotionLevel.Reduced -> fadeOut(composeTween(90))
+        MotionLevel.Off -> ExitTransition.None
+    }
+
     /** Seitenmenü im Player erscheint. */
     fun panelEnter(): EnterTransition = when (level) {
         MotionLevel.Full ->

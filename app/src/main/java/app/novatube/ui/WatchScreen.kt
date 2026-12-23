@@ -4,13 +4,16 @@ import app.novatube.data.PlayQueue
 import androidx.compose.foundation.lazy.LazyRow
 import app.novatube.data.CommentItem
 import org.schabi.newpipe.extractor.Page
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.mutableStateListOf
 import android.view.KeyEvent as AKeyEvent
+import android.view.View
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -46,7 +49,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -670,14 +678,27 @@ fun WatchScreen(
         }
     }
 
+    // Weicher Einstieg: Beim Öffnen blendet erst ein schwarzer Vorhang über der Liste ein (mit Vorschaubild und Titel),
+    // das Videobild selbst wird erst danach eingeschaltet. Die Videofläche wird nie durchsichtig gezeichnet.
+    val entry = remember { Animatable(if (Motion.enabled) 0f else 1f) }
+    LaunchedEffect(Unit) {
+        if (entry.value < 1f) entry.animateTo(1f, Motion.watchEntry())
+    }
+    val entryDone by remember { derivedStateOf { entry.value >= 1f } }
+
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
             .focusRequester(rootFocus)
             .onPreviewKeyEvent { onKey(it) }
             .focusable(),
     ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = entry.value }
+                .background(Color.Black),
+        )
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
@@ -703,6 +724,8 @@ fun WatchScreen(
                 }
             },
             update = {
+                // Bis der Vorhang ganz zu ist, bleibt die Videofläche unsichtbar (kein Blitzen über der Liste).
+                it.visibility = if (entryDone) View.VISIBLE else View.INVISIBLE
                 it.keepScreenOn = true
                 it.subtitleView?.setFractionalTextSize(0.06f * Store.subtitleScale / 100f)
                 it.subtitleView?.setStyle(SubtitleStyle.caption())
@@ -730,28 +753,60 @@ fun WatchScreen(
         }
 
         // Beim Laden: Vorschaubild, Titel und Spinner.
-        if (loading) {
-            Thumb(
-                video.thumbnail,
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = 0.30f },
-            )
-            Column(
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 48.dp, bottom = 40.dp, end = 48.dp),
-            ) {
-                Text(rememberShown(video).title, style = Type.hero, color = Pal.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(4.dp))
-                Text(video.channel, style = Type.body, color = Pal.TextDim)
-                Spacer(Modifier.height(10.dp))
-                Text(controller.phase, style = Type.body, color = Pal.TextDim)
+        // Das Vorschaubild wächst dabei leicht heran, und es blendet am Ende weich aus, statt abzuschneiden.
+        AnimatedVisibility(
+            visible = loading,
+            enter = Motion.loadingEnter(),
+            exit = Motion.loadingExit(),
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                Thumb(
+                    video.thumbnail,
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = 0.30f * entry.value
+                            val grow = if (Motion.rise) 0.94f + 0.06f * entry.value else 1f
+                            scaleX = grow
+                            scaleY = grow
+                        },
+                )
+                Column(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 48.dp, bottom = 40.dp, end = 48.dp)
+                        .graphicsLayer {
+                            alpha = entry.value
+                            translationY = if (Motion.rise) (1f - entry.value) * 24.dp.toPx() else 0f
+                        },
+                ) {
+                    Text(rememberShown(video).title, style = Type.hero, color = Pal.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(4.dp))
+                    Text(video.channel, style = Type.body, color = Pal.TextDim)
+                    Spacer(Modifier.height(10.dp))
+                    Text(controller.phase, style = Type.body, color = Pal.TextDim)
+                }
             }
         }
 
-        if (controller.isBuffering && error == null) {
-            Box(Modifier.align(Alignment.Center)) { Spinner() }
+        // Kurzes Puffern (zum Beispiel direkt nach dem Spulen) zeigt keinen blinkenden Kreisel: Er erscheint erst nach
+        // einem Moment und blendet weich ein und aus.
+        var spinnerOn by remember { mutableStateOf(false) }
+        LaunchedEffect(controller.isBuffering) {
+            if (controller.isBuffering) {
+                delay(350)
+                spinnerOn = true
+            } else {
+                spinnerOn = false
+            }
+        }
+        AnimatedVisibility(
+            visible = spinnerOn && controller.isBuffering && error == null,
+            enter = Motion.spinnerEnter(),
+            exit = Motion.spinnerExit(),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            Spinner()
         }
 
         AnimatedVisibility(
@@ -943,6 +998,8 @@ private fun ControlsOverlay(
     val position = scrub ?: controller.positionMs
     val duration = controller.durationMs
     val channelUrl = plan?.info?.uploaderUrl ?: video.channelUrl
+    // Weich gleitende Position für Leiste und Vorschaubild (wird nur beim Zeichnen gelesen, nicht beim Komponieren).
+    val seekDisplay = rememberSeekDisplay(controller, scrub)
 
     Box(Modifier.fillMaxSize()) {
         Box(
@@ -1009,13 +1066,24 @@ private fun ControlsOverlay(
 
         // Vorschaubild beim Spulen
         val previews = plan?.previews
-        if (scrub != null && previews != null && duration > 0L && !controller.isLive) {
-            SeekPreview(
-                frames = previews,
-                positionMs = scrub,
-                durationMs = duration,
-                modifier = Modifier.align(Alignment.BottomStart),
-            )
+        val previewShown = scrub != null && previews != null && duration > 0L && !controller.isLive
+        // Beim Ausblenden (Spulen beendet) soll noch die letzte Position gezeigt werden, nicht ein leeres Bild.
+        val lastScrub = remember { longArrayOf(0L) }
+        if (scrub != null) lastScrub[0] = scrub
+        AnimatedVisibility(
+            visible = previewShown,
+            enter = Motion.previewEnter(),
+            exit = Motion.previewExit(),
+            modifier = Modifier.align(Alignment.BottomStart),
+        ) {
+            if (previews != null) {
+                SeekPreview(
+                    frames = previews,
+                    positionMs = scrub ?: lastScrub[0],
+                    displayMs = seekDisplay,
+                    durationMs = duration,
+                )
+            }
         }
 
         // Fußzeile
@@ -1047,7 +1115,7 @@ private fun ControlsOverlay(
                 )
             }
             SeekBar(
-                positionMs = position,
+                displayMs = seekDisplay,
                 durationMs = duration,
                 bufferedMs = controller.bufferedMs,
                 segments = controller.segments,
@@ -1259,11 +1327,18 @@ private fun descriptionParagraphs(info: org.schabi.newpipe.extractor.stream.Stre
     return out
 }
 
-/** Kleines Vorschaubild über der Suchleiste, solange gespult wird. */
+/** Ein Ausschnitt aus einer Vorschaubild-Seite (Storyboard), der gerade angezeigt wird. */
+private class PreviewFrame(val image: ImageBitmap, val bounds: IntArray)
+
+/**
+ * Kleines Vorschaubild über der Suchleiste, solange gespult wird.
+ * Das Fenster gleitet mit der Leiste mit ([displayMs]), und solange das nächste Bild noch lädt, bleibt das letzte stehen.
+ */
 @Composable
 private fun SeekPreview(
     frames: Frameset,
     positionMs: Long,
+    displayMs: State<Float>,
     durationMs: Long,
     modifier: Modifier = Modifier,
 ) {
@@ -1285,19 +1360,30 @@ private fun SeekPreview(
             if (bitmap != null) cache[pageUrl] = bitmap.asImageBitmap()
         }
     }
+    // Das zuletzt fertige Bild bleibt stehen, bis das neue da ist (statt kurz schwarz zu blinken).
+    val holder = remember(frames) { arrayOfNulls<PreviewFrame>(1) }
+    val image = if (pageUrl != null) cache[pageUrl] else null
+    if (image != null && bounds != null && bounds.size >= 5) holder[0] = PreviewFrame(image, bounds)
+    val shown = holder[0]
 
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
             .padding(start = 48.dp, end = 48.dp, bottom = 150.dp),
     ) {
-        val barWidth = maxWidth
+        val barWidthPx = constraints.maxWidth.toFloat()
         val previewWidth = 210.dp
         val ratio = frames.frameWidth.toFloat() / frames.frameHeight.coerceAtLeast(1)
         val previewHeight = previewWidth / ratio
-        val fraction = (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-        val x = (barWidth * fraction - previewWidth / 2).coerceIn(0.dp, (barWidth - previewWidth).coerceAtLeast(0.dp))
-        Column(Modifier.offset(x = x), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.offset {
+                val previewPx = previewWidth.roundToPx().toFloat()
+                val fraction = SeekSmoothing.fraction(displayMs.value, durationMs)
+                val x = (barWidthPx * fraction - previewPx / 2f).coerceIn(0f, (barWidthPx - previewPx).coerceAtLeast(0f))
+                IntOffset(x.roundToInt(), 0)
+            },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Box(
                 Modifier
                     .size(previewWidth, previewHeight)
@@ -1305,13 +1391,12 @@ private fun SeekPreview(
                     .background(Color.Black)
                     .border(2.dp, Color.White, RoundedCornerShape(8.dp)),
             ) {
-                val image = if (pageUrl != null) cache[pageUrl] else null
-                if (image != null && bounds != null) {
+                if (shown != null) {
                     Canvas(Modifier.fillMaxSize()) {
                         drawImage(
-                            image,
-                            srcOffset = IntOffset(bounds[1], bounds[2]),
-                            srcSize = IntSize(bounds[3] - bounds[1], bounds[4] - bounds[2]),
+                            shown.image,
+                            srcOffset = IntOffset(shown.bounds[1], shown.bounds[2]),
+                            srcSize = IntSize(shown.bounds[3] - shown.bounds[1], shown.bounds[4] - shown.bounds[2]),
                             dstSize = IntSize(size.width.toInt(), size.height.toInt()),
                         )
                     }
@@ -1369,7 +1454,7 @@ private fun RoundButton(
 
 @Composable
 private fun SeekBar(
-    positionMs: Long,
+    displayMs: State<Float>,
     durationMs: Long,
     bufferedMs: Long,
     segments: List<SponsorBlock.Segment>,
@@ -1397,7 +1482,8 @@ private fun SeekBar(
         drawRoundRect(Color(0x40FFFFFF), Offset(0f, top), Size(size.width, h), radius)
         if (durationMs > 0L) {
             val buffered = (bufferedMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-            val played = (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+            // Hier (beim Zeichnen) gelesen: Die Leiste gleitet jedes Bild weiter, ohne dass neu komponiert wird.
+            val played = SeekSmoothing.fraction(displayMs.value, durationMs)
             drawRoundRect(Color(0x66FFFFFF), Offset(0f, top), Size(size.width * buffered, h), radius)
             val playedWidth = size.width * played
             if (playedWidth > 0f) {
@@ -1424,6 +1510,50 @@ private fun SeekBar(
             }
         }
     }
+}
+
+/**
+ * Weich gleitende Position für Suchleiste und Vorschaubild.
+ * Der Player meldet die Position nur etwa alle 250 ms und beim Spulen springt das Ziel in Schritten.
+ * Hier läuft die Anzeige jedes Bild ein Stück auf das Ziel zu (Spulziel oder hochgerechnete Position).
+ * Die Schleife läuft nur, solange die Steuerung im Bild ist.
+ */
+@Composable
+private fun rememberSeekDisplay(controller: PlayerController, scrub: Long?): State<Float> {
+    val display = remember { mutableFloatStateOf(controller.positionMs.toFloat()) }
+    val scrubNow by rememberUpdatedState(scrub)
+    LaunchedEffect(controller) {
+        display.floatValue = controller.positionMs.toFloat()
+        var lastFrame = 0L
+        var anchorPos = controller.positionMs
+        var anchorAt = 0L
+        while (true) {
+            withFrameNanos { now ->
+                val dt = if (lastFrame == 0L) 0f else (now - lastFrame) / 1_000_000f
+                lastFrame = now
+                val reported = controller.positionMs
+                if (anchorAt == 0L || reported != anchorPos) {
+                    anchorPos = reported
+                    anchorAt = now
+                }
+                val scrubbing = scrubNow
+                val target = SeekSmoothing.target(
+                    scrubMs = scrubbing,
+                    anchorMs = anchorPos,
+                    elapsedMs = (now - anchorAt) / 1_000_000L,
+                    speed = controller.speed,
+                    playing = controller.isPlaying,
+                    durationMs = controller.durationMs,
+                )
+                display.floatValue = if (Motion.enabled) {
+                    SeekSmoothing.follow(display.floatValue, target.toFloat(), dt, scrubbing != null)
+                } else {
+                    target.toFloat()
+                }
+            }
+        }
+    }
+    return display
 }
 
 // ---------- Seitenleiste (Qualität, Tempo, Untertitel, Vorschläge) ----------

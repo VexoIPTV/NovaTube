@@ -1,5 +1,5 @@
 {
-  "versionCode": 28,
-  "versionName": "2.0.5",
-  "notes": "Weicheres Spulen: Leiste und Vorschaubild gleiten, Video öffnet mit sanftem Übergang, Puffer-Kreisel blinkt nicht mehr"
+  "versionCode": 29,
+  "versionName": "2.0.6",
+  "notes": "Neue Einstellungen mit Kategorien links und Schaltern, neue Player-Leiste mit Kapitelnamen, beschrifteten Tasten und Karte Als Nächstes"
 }

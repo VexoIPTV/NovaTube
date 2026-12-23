@@ -5,6 +5,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import app.novatube.data.CommentItem
 import org.schabi.newpipe.extractor.Page
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.cos
+import kotlin.math.PI
 import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.mutableStateListOf
 import android.view.KeyEvent as AKeyEvent
@@ -61,6 +64,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Path
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -832,6 +838,8 @@ fun WatchScreen(
                     panel = kind
                 },
                 onOpenChannel = onOpenChannel,
+                previous = queuePrevious,
+                next = next,
             )
         }
 
@@ -993,6 +1001,8 @@ private fun ControlsOverlay(
     onSeekFocusChange: (Boolean) -> Unit,
     onOpenPanel: (Panel) -> Unit,
     onOpenChannel: (String) -> Unit,
+    previous: VideoItem?,
+    next: VideoItem?,
 ) {
     val plan = controller.plan
     val position = scrub ?: controller.positionMs
@@ -1000,6 +1010,7 @@ private fun ControlsOverlay(
     val channelUrl = plan?.info?.uploaderUrl ?: video.channelUrl
     // Weich gleitende Position für Leiste und Vorschaubild (wird nur beim Zeichnen gelesen, nicht beim Komponieren).
     val seekDisplay = rememberSeekDisplay(controller, scrub)
+    val hasChapterLabels = !controller.isLive && controller.chapters.size >= 2 && duration > 0L
 
     Box(Modifier.fillMaxSize()) {
         Box(
@@ -1047,7 +1058,11 @@ private fun ControlsOverlay(
             }
             Spacer(Modifier.width(24.dp))
             Column(horizontalAlignment = Alignment.End) {
-                if (controller.qualityNote.isNotEmpty()) Chip(controller.qualityNote)
+                PlayerClock()
+                if (controller.qualityNote.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Chip(controller.qualityNote)
+                }
                 if (controller.speed != 1f) {
                     Spacer(Modifier.height(6.dp))
                     Chip(speedText(controller.speed))
@@ -1082,21 +1097,38 @@ private fun ControlsOverlay(
                     positionMs = scrub ?: lastScrub[0],
                     displayMs = seekDisplay,
                     durationMs = duration,
+                    bottomPad = (if (hasChapterLabels) 214 else 172).dp + (if (stripOpen) 240.dp else 0.dp),
                 )
             }
         }
 
-        // Fußzeile
+        // Fußzeile: Glasfläche mit Zeit, Leiste, Kapitelnamen und beschrifteten Tasten.
+        val panelShape = RoundedCornerShape(26.dp)
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(start = 48.dp, end = 48.dp, bottom = 30.dp),
+                .padding(start = 36.dp, end = 36.dp, bottom = 24.dp),
         ) {
-            Row(Modifier.fillMaxWidth()) {
-                Text(Fmt.clock(position), style = Type.meta, color = Pal.Text)
+            // Karte „Als Nächstes“ über der Fläche, rechts (nicht beim Spulen und nicht bei offener Vorschlagsreihe).
+            if (next != null && scrub == null && !stripOpen) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    NextUpCard(next, onClick = { onOpenVideo(next) })
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(panelShape)
+                    .background(Color(0xCC0E1015))
+                    .border(1.dp, Color(0x29FFFFFF), panelShape)
+                    .padding(horizontal = 24.dp, vertical = 14.dp),
+            ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(Fmt.clock(position), style = Type.button, color = Pal.Text)
                 val chapter = controller.chapters.lastOrNull { it.startMs <= position }
-                if (chapter != null) {
+                if (chapter != null && !hasChapterLabels) {
                     Text(
                         "   ·   " + chapter.title,
                         style = Type.meta,
@@ -1108,11 +1140,15 @@ private fun ControlsOverlay(
                 } else {
                     Spacer(Modifier.weight(1f))
                 }
-                Text(
-                    if (controller.isLive) "LIVE" else Fmt.clock(duration),
-                    style = Type.meta,
-                    color = Pal.TextDim,
-                )
+                if (controller.isLive) {
+                    Text("LIVE", style = Type.meta, color = Pal.TextDim)
+                } else {
+                    Text(
+                        "−" + Fmt.clock(duration - position) + "  (" + Fmt.clock(duration) + ")",
+                        style = Type.meta,
+                        color = Pal.TextDim,
+                    )
+                }
             }
             SeekBar(
                 displayMs = seekDisplay,
@@ -1124,51 +1160,86 @@ private fun ControlsOverlay(
                 modifier = Modifier.focusRequester(seekFocus),
                 onFocusChange = onSeekFocusChange,
             )
-            Spacer(Modifier.height(10.dp))
+            if (hasChapterLabels) {
+                ChapterLabels(controller.chapters, duration, position)
+            }
+            Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (!controller.isLive) {
-                    RoundButton(onClick = { controller.seekBy(-10_000L) }) { fg ->
+                    if (previous != null) {
+                        PlayerAction("Vorheriges", { onOpenVideo(previous) }) { fg ->
+                            PlayerGlyph(GlyphKind.Previous, fg, Modifier.size(26.dp))
+                        }
+                    }
+                    PlayerAction("Zurück", { controller.seekBy(-10_000L) }) { fg ->
                         Text("−10", style = Type.nav, color = fg)
                     }
-                    Spacer(Modifier.width(12.dp))
                 }
-                RoundButton(
-                    onClick = { controller.togglePlay() },
-                    modifier = Modifier.focusRequester(playFocus),
-                    size = 60.dp,
-                ) { fg ->
-                    if (!controller.ended && controller.wantsPlay) {
-                        PauseGlyph(fg, Modifier.size(32.dp))
-                    } else {
-                        PlayGlyph(fg, Modifier.size(32.dp))
+                Column(
+                    Modifier.padding(horizontal = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    val playing = !controller.ended && controller.wantsPlay
+                    RoundButton(
+                        onClick = { controller.togglePlay() },
+                        modifier = Modifier.focusRequester(playFocus),
+                        size = 62.dp,
+                    ) { fg ->
+                        if (playing) {
+                            PauseGlyph(fg, Modifier.size(32.dp))
+                        } else {
+                            PlayGlyph(fg, Modifier.size(32.dp))
+                        }
                     }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        when {
+                            controller.ended -> "Nochmal"
+                            playing -> "Pause"
+                            else -> "Abspielen"
+                        },
+                        style = Type.meta,
+                        color = Pal.Text,
+                        maxLines = 1,
+                    )
                 }
                 if (!controller.isLive) {
-                    Spacer(Modifier.width(12.dp))
-                    RoundButton(onClick = { controller.seekBy(10_000L) }) { fg ->
+                    PlayerAction("Vor", { controller.seekBy(10_000L) }) { fg ->
                         Text("+10", style = Type.nav, color = fg)
+                    }
+                    if (next != null) {
+                        PlayerAction("Nächstes", { onOpenVideo(next) }) { fg ->
+                            PlayerGlyph(GlyphKind.Next, fg, Modifier.size(26.dp))
+                        }
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                if (!channelUrl.isNullOrBlank()) {
-                    NovaButton("Kanal", { onOpenChannel(channelUrl) })
-                    Spacer(Modifier.width(8.dp))
+                if (plan != null && plan.subtitles.isNotEmpty()) {
+                    PlayerAction("Untertitel", { onOpenPanel(Panel.Subtitles) }) { fg ->
+                        PlayerGlyph(GlyphKind.Subtitles, fg, Modifier.size(28.dp))
+                    }
                 }
                 if (plan != null && plan.qualities.isNotEmpty()) {
-                    NovaButton("Qualität", { onOpenPanel(Panel.Quality) })
-                    Spacer(Modifier.width(8.dp))
+                    PlayerAction("Qualität", { onOpenPanel(Panel.Quality) }) { fg ->
+                        PlayerGlyph(GlyphKind.Quality, fg, Modifier.size(28.dp))
+                    }
                 }
-                NovaButton("Tempo ${speedText(controller.speed)}", { onOpenPanel(Panel.Speed) })
-                if (plan != null && plan.subtitles.isNotEmpty()) {
-                    Spacer(Modifier.width(8.dp))
-                    NovaButton("Untertitel", { onOpenPanel(Panel.Subtitles) })
+                PlayerAction("Tempo", { onOpenPanel(Panel.Speed) }) { fg ->
+                    Text(speedText(controller.speed), style = Type.nav, color = fg)
+                }
+                if (!channelUrl.isNullOrBlank()) {
+                    PlayerAction("Kanal", { onOpenChannel(channelUrl) }) { fg ->
+                        PlayerGlyph(GlyphKind.Channel, fg, Modifier.size(28.dp))
+                    }
                 }
                 if (hasRelated) {
-                    Spacer(Modifier.width(8.dp))
-                    NovaButton("Vorschläge", { onOpenPanel(Panel.Related) })
+                    PlayerAction("Vorschläge", { onOpenPanel(Panel.Related) }) { fg ->
+                        PlayerGlyph(GlyphKind.Related, fg, Modifier.size(28.dp))
+                    }
                 }
-                Spacer(Modifier.width(8.dp))
-                NovaButton("Mehr", { onOpenPanel(Panel.More) })
+                PlayerAction("Mehr", { onOpenPanel(Panel.More) }) { fg ->
+                    PlayerGlyph(GlyphKind.More, fg, Modifier.size(28.dp))
+                }
             }
             if (stripOpen && related.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
@@ -1189,6 +1260,7 @@ private fun ControlsOverlay(
                         )
                     }
                 }
+            }
             }
         }
     }
@@ -1340,6 +1412,7 @@ private fun SeekPreview(
     positionMs: Long,
     displayMs: State<Float>,
     durationMs: Long,
+    bottomPad: Dp,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -1369,7 +1442,7 @@ private fun SeekPreview(
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
-            .padding(start = 48.dp, end = 48.dp, bottom = 150.dp),
+            .padding(start = 60.dp, end = 60.dp, bottom = bottomPad),
     ) {
         val barWidthPx = constraints.maxWidth.toFloat()
         val previewWidth = 210.dp
@@ -1448,6 +1521,223 @@ private fun RoundButton(
             contentAlignment = Alignment.Center,
         ) {
             content(if (focused) Color(0xFF0B0B14) else Pal.Text)
+        }
+    }
+}
+
+/** Uhrzeit oben rechts im Player (alle 20 Sekunden aktualisiert). */
+@Composable
+private fun PlayerClock() {
+    var text by remember { mutableStateOf(clockNow()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            text = clockNow()
+            delay(20_000L)
+        }
+    }
+    Text(text, style = Type.button, color = Pal.Text)
+}
+
+private fun clockNow(): String =
+    java.text.SimpleDateFormat("HH:mm", java.util.Locale.GERMANY).format(java.util.Date())
+
+/** Zeichen für die Tasten der Player-Leiste. */
+private enum class GlyphKind { Previous, Next, Subtitles, Quality, Channel, Related, More }
+
+/** Einfache Symbole für die Tasten der Player-Leiste, mit der Canvas gezeichnet. */
+@Composable
+private fun PlayerGlyph(kind: GlyphKind, color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        when (kind) {
+            GlyphKind.Previous -> {
+                drawRect(color, Offset(w * 0.18f, h * 0.2f), Size(w * 0.10f, h * 0.6f))
+                val p = Path().apply {
+                    moveTo(w * 0.82f, h * 0.2f)
+                    lineTo(w * 0.34f, h * 0.5f)
+                    lineTo(w * 0.82f, h * 0.8f)
+                    close()
+                }
+                drawPath(p, color)
+            }
+            GlyphKind.Next -> {
+                drawRect(color, Offset(w * 0.72f, h * 0.2f), Size(w * 0.10f, h * 0.6f))
+                val p = Path().apply {
+                    moveTo(w * 0.18f, h * 0.2f)
+                    lineTo(w * 0.66f, h * 0.5f)
+                    lineTo(w * 0.18f, h * 0.8f)
+                    close()
+                }
+                drawPath(p, color)
+            }
+            GlyphKind.Subtitles -> {
+                drawRoundRect(
+                    color,
+                    Offset(w * 0.1f, h * 0.2f),
+                    Size(w * 0.8f, h * 0.6f),
+                    CornerRadius(w * 0.1f),
+                    style = Stroke(width = w * 0.08f),
+                )
+                drawRect(color, Offset(w * 0.24f, h * 0.44f), Size(w * 0.24f, h * 0.07f))
+                drawRect(color, Offset(w * 0.54f, h * 0.44f), Size(w * 0.22f, h * 0.07f))
+                drawRect(color, Offset(w * 0.24f, h * 0.60f), Size(w * 0.30f, h * 0.07f))
+            }
+            GlyphKind.Quality -> {
+                val c = Offset(w / 2f, h / 2f)
+                drawCircle(color, w * 0.19f, c, style = Stroke(width = w * 0.09f))
+                for (k in 0 until 8) {
+                    val a = k * PI / 4.0
+                    val dx = cos(a).toFloat()
+                    val dy = sin(a).toFloat()
+                    drawLine(
+                        color,
+                        Offset(c.x + dx * w * 0.30f, c.y + dy * w * 0.30f),
+                        Offset(c.x + dx * w * 0.42f, c.y + dy * w * 0.42f),
+                        strokeWidth = w * 0.10f,
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
+            GlyphKind.Channel -> {
+                drawCircle(color, w * 0.17f, Offset(w / 2f, h * 0.33f))
+                drawArc(
+                    color,
+                    startAngle = 180f,
+                    sweepAngle = 180f,
+                    useCenter = true,
+                    topLeft = Offset(w * 0.2f, h * 0.56f),
+                    size = Size(w * 0.6f, h * 0.6f),
+                )
+            }
+            GlyphKind.Related -> {
+                for (y in listOf(0.28f, 0.5f, 0.72f)) {
+                    drawCircle(color, w * 0.05f, Offset(w * 0.18f, h * y))
+                    drawRoundRect(
+                        color,
+                        Offset(w * 0.30f, h * y - h * 0.04f),
+                        Size(w * 0.56f, h * 0.08f),
+                        CornerRadius(h * 0.04f),
+                    )
+                }
+            }
+            GlyphKind.More -> {
+                for (x in listOf(0.2f, 0.5f, 0.8f)) {
+                    drawCircle(color, w * 0.075f, Offset(w * x, h * 0.5f))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Taste der Player-Leiste: Symbol mit Beschriftung darunter. Unscharf im Ruhezustand, weiß wenn ausgewählt.
+ * [icon] bekommt die Vordergrundfarbe (dunkel auf Weiß, sonst hell).
+ */
+@Composable
+private fun PlayerAction(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: @Composable (Color) -> Unit,
+) {
+    Focusable(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        focusedScale = 1.08f,
+        ring = false,
+    ) { focused ->
+        val bg by animateColorAsState(
+            if (focused) Color.White else Color(0x00FFFFFF),
+            Motion.tween(140),
+            label = "playerActionBg",
+        )
+        val fg = if (focused) Color(0xFF0B0B14) else Pal.Text
+        Column(
+            Modifier
+                .background(bg)
+                .padding(horizontal = 10.dp, vertical = 7.dp)
+                .widthIn(min = 52.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.height(28.dp), contentAlignment = Alignment.Center) { icon(fg) }
+            Spacer(Modifier.height(2.dp))
+            Text(label, style = Type.meta, color = fg, maxLines = 1)
+        }
+    }
+}
+
+/** Karte „Als Nächstes“ mit Vorschaubild und Titel; OK öffnet das Video. */
+@Composable
+private fun NextUpCard(video: VideoItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Focusable(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        focusedScale = 1.04f,
+    ) { focused ->
+        Row(
+            Modifier
+                .background(if (focused) Color(0xF0232733) else Color(0xCC0E1015))
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Thumb(
+                video.thumbnail,
+                Modifier
+                    .size(width = 128.dp, height = 72.dp)
+                    .clip(RoundedCornerShape(10.dp)),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.widthIn(max = 230.dp)) {
+                Text("Als Nächstes", style = Type.meta, color = Pal.TextDim)
+                Text(video.title, style = Type.button, color = Pal.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (!video.isLive && video.durationSec > 0L) {
+                    Text(Fmt.duration(video.durationSec), style = Type.meta, color = Pal.TextDim)
+                }
+            }
+            Spacer(Modifier.width(6.dp))
+        }
+    }
+}
+
+/** Kapitelnamen unter der Suchleiste: Zeit und Titel, das aktuelle Kapitel hervorgehoben. */
+@Composable
+private fun ChapterLabels(chapters: List<Chapter>, durationMs: Long, positionMs: Long, modifier: Modifier = Modifier) {
+    val starts = remember(chapters) { chapters.map { it.startMs } }
+    val shown = ChapterLabelLogic.select(starts, durationMs, positionMs)
+    val current = ChapterLabelLogic.currentIndex(starts, positionMs)
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .height(42.dp),
+    ) {
+        val labelWidth = 150.dp
+        for (i in shown) {
+            val chapter = chapters[i]
+            val isCurrent = i == current
+            val fraction = (chapter.startMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+            val x = (maxWidth * fraction).coerceAtMost((maxWidth - labelWidth).coerceAtLeast(0.dp))
+            Column(
+                Modifier
+                    .offset(x = x)
+                    .width(labelWidth),
+            ) {
+                Text(
+                    Fmt.clock(chapter.startMs),
+                    style = Type.meta,
+                    color = if (isCurrent) Pal.Text else Pal.TextDim,
+                    maxLines = 1,
+                )
+                Text(
+                    chapter.title + if (isCurrent) " (Aktuell)" else "",
+                    style = Type.meta,
+                    color = if (isCurrent) Pal.Text else Pal.TextDim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

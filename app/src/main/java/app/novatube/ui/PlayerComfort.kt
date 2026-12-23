@@ -178,8 +178,8 @@ fun LazyListScope.comfortSubtitleStyleItems() {
     }
 }
 
-/** Einstellungszeilen für Tonspur, Untertitel-Stil, Lautstärke und HDR (ein zusammenhängender Block). */
-fun LazyListScope.playerComfortSettingItems() {
+/** Einstellungszeile für die Tonspur-Vorliebe. */
+fun LazyListScope.audioTrackSettingItem() {
     item {
         SettingRow(
             title = "Tonspur",
@@ -188,6 +188,25 @@ fun LazyListScope.playerComfortSettingItems() {
             onClick = { Store.setAudioTrackPreference(if (Store.audioTrackPreference == 1) 0 else 1) },
         )
     }
+}
+
+/** Einstellungszeile „Lautstärke angleichen“ (nur auf Geräten, die es können). */
+fun LazyListScope.loudnessSettingItem() {
+    if (LoudnessSupport.supported) {
+        item {
+            SettingRow(
+                title = "Lautstärke angleichen",
+                subtitle = "Macht laute Stellen leiser und leise Stellen lauter, damit man weniger an der Lautstärke drehen muss. Wirkt nur auf den Ton des Players und geht nicht auf jedem Gerät.",
+                value = if (Store.loudnessEq) "An" else "Aus",
+                toggle = Store.loudnessEq,
+                onClick = { Store.setLoudnessEq(!Store.loudnessEq) },
+            )
+        }
+    }
+}
+
+/** Einstellungszeilen für Größe, Hintergrund und Farbe der Untertitel. */
+fun LazyListScope.subtitleStyleSettingItems() {
     item {
         SettingRow(
             title = "Untertitel-Größe",
@@ -220,16 +239,10 @@ fun LazyListScope.playerComfortSettingItems() {
             },
         )
     }
-    if (LoudnessSupport.supported) {
-        item {
-            SettingRow(
-                title = "Lautstärke angleichen",
-                subtitle = "Macht laute Stellen leiser und leise Stellen lauter, damit man weniger an der Lautstärke drehen muss. Wirkt nur auf den Ton des Players und geht nicht auf jedem Gerät.",
-                value = if (Store.loudnessEq) "An" else "Aus",
-                onClick = { Store.setLoudnessEq(!Store.loudnessEq) },
-            )
-        }
-    }
+}
+
+/** Einstellungszeile „HDR bevorzugen“. */
+fun LazyListScope.hdrSettingItem() {
     item {
         val context = LocalContext.current
         HdrSupport.init(context)
@@ -239,6 +252,7 @@ fun LazyListScope.playerComfortSettingItems() {
             subtitle = "Spielt HDR-Videos ab 1080p in HDR, wenn Fernseher und Gerät es können. Neu und noch nicht am Fernseher erprobt, darum aus. Sonst läuft alles in SDR." +
                 if (capable) "" else " Der Fernseher meldet gerade kein HDR, die Einstellung hat dann keine Wirkung.",
             value = if (Store.preferHdr) "An" else "Aus",
+            toggle = Store.preferHdr,
             onClick = { Store.setPreferHdr(!Store.preferHdr) },
         )
     }

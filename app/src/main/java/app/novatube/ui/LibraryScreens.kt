@@ -4,6 +4,18 @@ import app.novatube.data.CrashLog
 import androidx.compose.runtime.key
 import app.novatube.data.Profiles
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.border
+import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import app.novatube.data.Updater
@@ -388,7 +400,6 @@ private val codecLabels = listOf("H.264 zuerst (am kompatibelsten)", "VP9 zuerst
 
 @Composable
 fun SettingsScreen() {
-    val firstFocus = remember { FocusRequester() }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var backupMessage by remember { mutableStateOf<String?>(null) }
@@ -397,398 +408,519 @@ fun SettingsScreen() {
     val backupFile = remember {
         File(context.getExternalFilesDir(null) ?: context.filesDir, "VexoTube-Backup.json")
     }
+    var category by remember { mutableStateOf(SettingsCategory.General) }
+    val categoryFocus = remember { SettingsCategory.entries.associateWith { FocusRequester() } }
+    val contentEntry = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         delay(250)
         try {
-            firstFocus.requestFocus()
+            categoryFocus.getValue(category).requestFocus()
         } catch (e: Exception) {
             // noch nicht im Baum
         }
     }
+    val panelShape = RoundedCornerShape(22.dp)
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 92.dp, end = 120.dp, top = 28.dp, bottom = 40.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(start = 92.dp, end = 56.dp, top = 24.dp, bottom = 32.dp),
     ) {
-        item {
-            Text(
-                "Einstellungen",
-                style = Type.screenTitle,
-                color = Pal.Text,
-                modifier = Modifier.padding(bottom = 6.dp),
-            )
+        Row(Modifier.padding(bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Einstellungen", style = Type.screenTitle, color = Pal.TextDim)
+            Text("  \u203A  ", style = Type.screenTitle, color = Pal.TextDim)
+            Text(category.label, style = Type.screenTitle, color = Pal.Text)
         }
-        item {
-            SettingRow(
-                title = "Standardqualität",
-                subtitle = "Höchste Auflösung, mit der Videos starten. Im Player lässt sie sich jederzeit ändern.",
-                value = heightLabel(Store.maxHeight),
-                onClick = {
-                    val index = heightOptions.indexOf(Store.maxHeight)
-                    Store.setMaxHeight(heightOptions[(index + 1) % heightOptions.size])
-                },
-                modifier = Modifier.focusRequester(firstFocus),
-            )
-        }
-        item {
-            SettingRow(
-                title = "Videoformat",
-                subtitle = "Bei ruckelnden Videos H.264 wählen. Formate, die das Gerät nicht kann, werden nicht angeboten.",
-                value = codecLabels[Store.codecPreference.coerceIn(0, 2)],
-                onClick = { Store.setCodecPreference((Store.codecPreference + 1) % 3) },
-            )
-        }
-        // Player-Komfort: Tonspur, Untertitel-Stil, Lautstärke angleichen, HDR (siehe PlayerComfort.kt)
-        playerComfortSettingItems()
-        item {
-            SettingRow(
-                title = "Shorts ausblenden",
-                subtitle = "Versteckt Shorts in Suche, Kanälen und Vorschlägen.",
-                value = if (Store.hideShorts) "An" else "Aus",
-                onClick = { Store.setHideShorts(!Store.hideShorts) },
-            )
-        }
-        item {
-            SettingRow(
-                title = "Automatische Qualität",
-                subtitle = "Ruckelt ein Video wegen langsamem Netz, wird die Auflösung selbst gesenkt und später vorsichtig wieder angehoben. Eine Qualität, die du im Player wählst, bleibt unverändert.",
-                value = if (Store.autoQuality) "An" else "Aus",
-                onClick = { Store.setAutoQuality(!Store.autoQuality) },
-            )
-        }
-        item {
-            SettingRow(
-                title = "Gesehene Videos",
-                subtitle = "Gesehene Videos erscheinen abgedunkelt mit „GESEHEN“. Im Menü eines Videos (OK lange drücken) lässt sich das von Hand ändern.",
-                value = watchedLabels[Store.watchedMode.coerceIn(0, 2)],
-                onClick = { Store.setWatchedMode((Store.watchedMode + 1) % 3) },
-            )
-        }
-        // Animationen, Größe, Bildrand, Beenden (eigener Block in UiSettings.kt)
-        uiSettingItems()
-        item {
-            SettingRow(
-                title = "Verbindung testen",
-                subtitle = "Prüft in ein paar Sekunden, ob Videos auf diesem Gerät und in diesem Netz zuverlässig laufen, und erklärt Probleme (z. B. Fehler 403 oder Ruckeln). Das Ergebnis steht auch im Fehlerprotokoll.",
-                value = "Testen",
-                onClick = { dialog = "diagnose" },
-            )
-        }
-        item {
-            SettingRow(
-                title = "Akzentfarbe",
-                subtitle = "Farbe für Fortschrittsbalken, Markierungen und Auswahl.",
-                value = Pal.accentNames[Store.accentTheme.coerceIn(0, Pal.accentNames.size - 1)],
-                onClick = { Store.setAccentTheme((Store.accentTheme + 1) % Pal.accentNames.size) },
-            )
-        }
-        item {
-            SettingRow(
-                title = "Reines Schwarz",
-                subtitle = "Tiefschwarzer Hintergrund, schöner auf OLED-Fernsehern.",
-                value = if (Store.oledBlack) "An" else "Aus",
-                onClick = { Store.setOledBlack(!Store.oledBlack) },
-            )
-        }
-        item {
-            SettingRow(
-                title = "Startseite nach meinem Verlauf",
-                subtitle = "Zeigt oben „Für dich“, Neues von Kanälen, die du oft schaust, und Vorschläge zu den letzten Videos. Der Verlauf bleibt auf dem Gerät.",
-                value = if (Store.personalHome) "An" else "Aus",
-                onClick = { Store.setPersonalHome(!Store.personalHome) },
-            )
-        }
-        item {
-            SettingRow(
-                title = "Weiterschauen auf dem Startbildschirm",
-                subtitle = "Zeigt angefangene Videos auf dem Android-TV-Startbildschirm (für alle sichtbar, die am Fernseher sind). Nicht jedes Gerät unterstützt das, Fire TV nicht.",
-                value = if (Store.watchNext) "An" else "Aus",
-                onClick = { Store.setWatchNext(!Store.watchNext) },
-            )
-        }
-        item {
-            SettingRow(
-                title = "SponsorBlock",
-                subtitle = "Überspringt automatisch Sponsorenblöcke, Eigenwerbung, Intros und Abspänne.",
-                value = if (Store.sponsorBlock) "An" else "Aus",
-                onClick = { Store.setSponsorBlock(!Store.sponsorBlock) },
-            )
-        }
-        if (Store.sponsorBlock) {
-            SponsorBlock.allCategories.forEach { category ->
-                item {
-                    val on = category in Store.sponsorCategories()
-                    SettingRow(
-                        title = "   · " + SponsorBlock.label(category),
-                        subtitle = null,
-                        value = if (on) "Überspringen" else "Aus",
-                        onClick = { Store.setSponsorCategory(category, !on) },
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            // Links: Kategorien. Der Inhalt rechts wechselt schon beim Auswählen, Rechts oder OK springt hinein.
+            Column(
+                Modifier
+                    .width(330.dp)
+                    .fillMaxHeight()
+                    .clip(panelShape)
+                    .background(Color(0x14FFFFFF))
+                    .border(1.dp, Color(0x1FFFFFFF), panelShape)
+                    .focusProperties { right = contentEntry }
+                    .verticalScroll(rememberScrollState())
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                SettingsCategory.entries.forEach { entry ->
+                    SettingsCategoryRow(
+                        category = entry,
+                        hint = settingsHint(entry, context),
+                        selected = entry == category,
+                        onSelect = { category = entry },
+                        onEnter = {
+                            try {
+                                contentEntry.requestFocus()
+                            } catch (e: Exception) {
+                                // noch nicht im Baum
+                            }
+                        },
+                        modifier = Modifier.focusRequester(categoryFocus.getValue(entry)),
                     )
                 }
             }
-        }
-        item {
-            SettingRow(
-                title = "Autoplay",
-                subtitle = "Nach dem Ende automatisch das nächste Video abspielen.",
-                value = if (Store.autoplay) "An" else "Aus",
-                onClick = { Store.setAutoplay(!Store.autoplay) },
-            )
-        }
-        item {
-            SettingRow(
-                title = "Untertitel automatisch",
-                subtitle = "Untertitel einschalten, wenn welche vorhanden sind.",
-                value = if (Store.autoSubtitles) "An" else "Aus",
-                onClick = { Store.setAutoSubtitles(!Store.autoSubtitles) },
-            )
-        }
-        item {
-            SettingRow(
-                title = "DeArrow",
-                subtitle = "Ersetzt reißerische Titel und Vorschaubilder durch sachliche (Community-Daten von dearrow.ajay.app).",
-                value = listOf("Aus", "Nur Titel", "Titel und Bilder")[Store.deArrow.coerceIn(0, 2)],
-                onClick = { Store.setDeArrow((Store.deArrow + 1) % 3) },
-            )
-        }
-        item {
-            SettingRow(
-                title = "Hintergrund-Wiedergabe",
-                subtitle = "Ton läuft weiter, wenn du mit der Home-Taste die App verlässt (z. B. für Musik).",
-                value = if (Store.backgroundPlay) "An" else "Aus",
-                onClick = { Store.setBackgroundPlay(!Store.backgroundPlay) },
-            )
-        }
-        item {
-            SettingRow(
-                title = "Automatische Bildrate",
-                subtitle = "Stellt den Fernseher auf die Bildrate des Videos (24/25/30/50/60 Hz). Der Bildschirm kann dabei kurz schwarz werden.",
-                value = if (Store.autoFrameRate) "An" else "Aus",
-                onClick = { Store.setAutoFrameRate(!Store.autoFrameRate) },
-            )
-        }
-        item {
-            SettingRow(
-                title = "Gefällt-nicht-Zahlen",
-                subtitle = "Zeigt im Player die Anzahl der Dislikes (Daten von Return YouTube Dislike).",
-                value = if (Store.showDislikes) "An" else "Aus",
-                onClick = { Store.setShowDislikes(!Store.showDislikes) },
-            )
-        }
-        item {
-            SettingRow(
-                title = "Verlauf löschen",
-                subtitle = "Entfernt alle angesehenen Videos und Fortsetzungs-Positionen.",
-                value = "${Store.history.size} Einträge",
-                onClick = { Store.clearHistory() },
-            )
-        }
-        item {
-            val update = Updater.available
-            SettingRow(
-                title = "Update",
-                subtitle = Updater.status ?: if (update != null) {
-                    "Neu: " + update.versionName + (if (update.notes.isNotBlank()) " – " + update.notes else "") +
-                        ". Drücken zum Herunterladen und Installieren."
-                } else {
-                    "Sucht auf GitHub nach einer neueren Version."
-                },
-                value = if (update != null) "Installieren" else "Jetzt prüfen",
-                onClick = {
-                    scope.launch {
-                        if (Updater.available != null) Updater.install(context) else Updater.check(context, silent = false)
+            // Rechts: die Zeilen der gewählten Kategorie. Links springt zurück zur gewählten Kategorie.
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(panelShape)
+                    .background(Color(0x14FFFFFF))
+                    .border(1.dp, Color(0x1FFFFFFF), panelShape)
+                    .focusRequester(contentEntry)
+                    .focusProperties { left = categoryFocus.getValue(category) }
+                    .focusGroup(),
+            ) {
+                key(category) {
+                    val shown = remember { Animatable(if (Motion.enabled) 0f else 1f) }
+                    LaunchedEffect(Unit) {
+                        if (shown.value < 1f) shown.animateTo(1f, Motion.tween(180, Motion.decelerate))
                     }
-                },
-            )
-        }
-        item {
-            val address = RemoteServer.addresses().firstOrNull()
-            SettingRow(
-                title = "Handy-Fernbedienung",
-                subtitle = if (RemoteServer.running && address != null) {
-                    "Am Handy im selben WLAN öffnen: http://" + address + ":" + RemoteServer.port + "/?pin=" + Store.remotePin
-                } else if (RemoteServer.running) {
-                    "Läuft, aber der Fernseher hat keine WLAN-Adresse gefunden."
-                } else {
-                    "Links abspielen, suchen, steuern und Backup laden – vom Handy im WLAN. Geschützt mit einer PIN."
-                },
-                value = if (Store.remoteEnabled) "An" else "Aus",
-                onClick = {
-                    Store.setRemoteEnabled(!Store.remoteEnabled)
-                    RemoteServer.sync()
-                },
-            )
-        }
-        if (Store.remoteEnabled) {
-            item {
-                SettingRow(
-                    title = "Neue PIN für die Fernbedienung",
-                    subtitle = "Aktuelle PIN: " + Store.remotePin,
-                    value = "Neu würfeln",
-                    onClick = { Store.newRemotePin() },
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                alpha = shown.value
+                                compositingStrategy = CompositingStrategy.ModulateAlpha
+                            },
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        item {
+                            Column(Modifier.padding(start = 6.dp, bottom = 4.dp)) {
+                                Text(category.label, style = Type.hero, color = Pal.Text)
+                                Text(category.blurb, style = Type.meta, color = Pal.TextDim)
+                            }
+                        }
+                        when (category) {
+                            SettingsCategory.General -> {
+                                settingsSection("Oberfläche & Design")
+                                item {
+                                    SettingRow(
+                                        title = "Akzentfarbe",
+                                        subtitle = "Farbe für Fortschrittsbalken, Markierungen und Auswahl.",
+                                        value = Pal.accentNames[Store.accentTheme.coerceIn(0, Pal.accentNames.size - 1)],
+                                        onClick = { Store.setAccentTheme((Store.accentTheme + 1) % Pal.accentNames.size) },
+                                    )
+                                }
+                                item {
+                                    SettingRow(
+                                        title = "Reines Schwarz",
+                                        subtitle = "Tiefschwarzer Hintergrund, schöner auf OLED-Fernsehern.",
+                                        value = if (Store.oledBlack) "An" else "Aus",
+                                        toggle = Store.oledBlack,
+                                        onClick = { Store.setOledBlack(!Store.oledBlack) },
+                                    )
+                                }
+                                settingsSection("Anzeige am Fernseher")
+                                uiSettingItems()
+                            }
+                            SettingsCategory.Playback -> {
+                                settingsSection("Qualität")
+                                item {
+                                    SettingRow(
+                                        title = "Standardqualität",
+                                        subtitle = "Höchste Auflösung, mit der Videos starten. Im Player lässt sie sich jederzeit ändern.",
+                                        value = heightLabel(Store.maxHeight),
+                                        onClick = {
+                                            val index = heightOptions.indexOf(Store.maxHeight)
+                                            Store.setMaxHeight(heightOptions[(index + 1) % heightOptions.size])
+                                        },
+                                    )
+                                }
+                                item {
+                                    SettingRow(
+                                        title = "Videoformat",
+                                        subtitle = "Bei ruckelnden Videos H.264 wählen. Formate, die das Gerät nicht kann, werden nicht angeboten.",
+                                        value = codecLabels[Store.codecPreference.coerceIn(0, 2)],
+                                        onClick = { Store.setCodecPreference((Store.codecPreference + 1) % 3) },
+                                    )
+                                }
+                                item {
+                                    SettingRow(
+                                        title = "Automatische Qualität",
+                                        subtitle = "Ruckelt ein Video wegen langsamem Netz, wird die Auflösung selbst gesenkt und später vorsichtig wieder angehoben. Eine Qualität, die du im Player wählst, bleibt unverändert.",
+                                        value = if (Store.autoQuality) "An" else "Aus",
+                                        toggle = Store.autoQuality,
+                                        onClick = { Store.setAutoQuality(!Store.autoQuality) },
+                                    )
+                                }
+                                hdrSettingItem()
+                                item {
+                                    SettingRow(
+                                        title = "Automatische Bildrate",
+                                        subtitle = "Stellt den Fernseher auf die Bildrate des Videos (24/25/30/50/60 Hz). Der Bildschirm kann dabei kurz schwarz werden.",
+                                        value = if (Store.autoFrameRate) "An" else "Aus",
+                                        toggle = Store.autoFrameRate,
+                                        onClick = { Store.setAutoFrameRate(!Store.autoFrameRate) },
+                                    )
+                                }
+                                settingsSection("Abspielen")
+                                item {
+                                    SettingRow(
+                                        title = "Autoplay",
+                                        subtitle = "Nach dem Ende automatisch das nächste Video abspielen.",
+                                        value = if (Store.autoplay) "An" else "Aus",
+                                        toggle = Store.autoplay,
+                                        onClick = { Store.setAutoplay(!Store.autoplay) },
+                                    )
+                                }
+                                item {
+                                    SettingRow(
+                                        title = "Hintergrund-Wiedergabe",
+                                        subtitle = "Ton läuft weiter, wenn du mit der Home-Taste die App verlässt (z. B. für Musik).",
+                                        value = if (Store.backgroundPlay) "An" else "Aus",
+                                        toggle = Store.backgroundPlay,
+                                        onClick = { Store.setBackgroundPlay(!Store.backgroundPlay) },
+                                    )
+                                }
+                                settingsSection("Überspringen & Infos")
+                                item {
+                                    SettingRow(
+                                        title = "SponsorBlock",
+                                        subtitle = "Überspringt automatisch Sponsorenblöcke, Eigenwerbung, Intros und Abspänne.",
+                                        value = if (Store.sponsorBlock) "An" else "Aus",
+                                        toggle = Store.sponsorBlock,
+                                        onClick = { Store.setSponsorBlock(!Store.sponsorBlock) },
+                                    )
+                                }
+                                if (Store.sponsorBlock) {
+                                    SponsorBlock.allCategories.forEach { category ->
+                                        item {
+                                            val on = category in Store.sponsorCategories()
+                                            SettingRow(
+                                                title = "   · " + SponsorBlock.label(category),
+                                                subtitle = null,
+                                                value = if (on) "Überspringen" else "Aus",
+                                                onClick = { Store.setSponsorCategory(category, !on) },
+                                            )
+                                        }
+                                    }
+                                }
+                                item {
+                                    SettingRow(
+                                        title = "Gefällt-nicht-Zahlen",
+                                        subtitle = "Zeigt im Player die Anzahl der Dislikes (Daten von Return YouTube Dislike).",
+                                        value = if (Store.showDislikes) "An" else "Aus",
+                                        toggle = Store.showDislikes,
+                                        onClick = { Store.setShowDislikes(!Store.showDislikes) },
+                                    )
+                                }
+                            }
+                            SettingsCategory.Audio -> {
+                                settingsSection("Ton")
+                                audioTrackSettingItem()
+                                loudnessSettingItem()
+                                settingsSection("Untertitel")
+                                item {
+                                    SettingRow(
+                                        title = "Untertitel automatisch",
+                                        subtitle = "Untertitel einschalten, wenn welche vorhanden sind.",
+                                        value = if (Store.autoSubtitles) "An" else "Aus",
+                                        toggle = Store.autoSubtitles,
+                                        onClick = { Store.setAutoSubtitles(!Store.autoSubtitles) },
+                                    )
+                                }
+                                subtitleStyleSettingItems()
+                            }
+                            SettingsCategory.Content -> {
+                                settingsSection("Startseite")
+                                item {
+                                    SettingRow(
+                                        title = "Startseite nach meinem Verlauf",
+                                        subtitle = "Zeigt oben „Für dich“, Neues von Kanälen, die du oft schaust, und Vorschläge zu den letzten Videos. Der Verlauf bleibt auf dem Gerät.",
+                                        value = if (Store.personalHome) "An" else "Aus",
+                                        toggle = Store.personalHome,
+                                        onClick = { Store.setPersonalHome(!Store.personalHome) },
+                                    )
+                                }
+                                item {
+                                    SettingRow(
+                                        title = "Weiterschauen auf dem Startbildschirm",
+                                        subtitle = "Zeigt angefangene Videos auf dem Android-TV-Startbildschirm (für alle sichtbar, die am Fernseher sind). Nicht jedes Gerät unterstützt das, Fire TV nicht.",
+                                        value = if (Store.watchNext) "An" else "Aus",
+                                        toggle = Store.watchNext,
+                                        onClick = { Store.setWatchNext(!Store.watchNext) },
+                                    )
+                                }
+                                settingsSection("Videos in Listen")
+                                item {
+                                    SettingRow(
+                                        title = "Shorts ausblenden",
+                                        subtitle = "Versteckt Shorts in Suche, Kanälen und Vorschlägen.",
+                                        value = if (Store.hideShorts) "An" else "Aus",
+                                        toggle = Store.hideShorts,
+                                        onClick = { Store.setHideShorts(!Store.hideShorts) },
+                                    )
+                                }
+                                item {
+                                    SettingRow(
+                                        title = "Gesehene Videos",
+                                        subtitle = "Gesehene Videos erscheinen abgedunkelt mit „GESEHEN“. Im Menü eines Videos (OK lange drücken) lässt sich das von Hand ändern.",
+                                        value = watchedLabels[Store.watchedMode.coerceIn(0, 2)],
+                                        onClick = { Store.setWatchedMode((Store.watchedMode + 1) % 3) },
+                                    )
+                                }
+                                item {
+                                    SettingRow(
+                                        title = "DeArrow",
+                                        subtitle = "Ersetzt reißerische Titel und Vorschaubilder durch sachliche (Community-Daten von dearrow.ajay.app).",
+                                        value = listOf("Aus", "Nur Titel", "Titel und Bilder")[Store.deArrow.coerceIn(0, 2)],
+                                        onClick = { Store.setDeArrow((Store.deArrow + 1) % 3) },
+                                    )
+                                }
+                                item {
+                                    SettingRow(
+                                        title = "Ausgeblendete Kanäle",
+                                        subtitle = "Kanäle, die du über das Menü eines Videos ausgeblendet hast (OK lange drücken). OK blendet sie wieder ein.",
+                                        value = Store.hidden.size.toString(),
+                                        onClick = { dialog = "hidden" },
+                                    )
+                                }
+                            }
+                            SettingsCategory.Account -> {
+                                settingsSection("Profile")
+                                item {
+                                    SettingRow(
+                                        title = "Profil wechseln",
+                                        subtitle = "Aktiv: " + Profiles.active.name + ". Jedes Profil hat eigene Abos, Verlauf, Playlists und Einstellungen.",
+                                        value = "Wechseln",
+                                        onClick = {
+                                            Profiles.cancelable = true
+                                            Profiles.picking = true
+                                        },
+                                    )
+                                }
+                                item {
+                                    SettingRow(
+                                        title = "Neues Profil",
+                                        subtitle = "Zum Beispiel für Partner oder Kinder. Bis zu " + Profiles.MAX + " Profile.",
+                                        value = Profiles.list.size.toString() + " von " + Profiles.MAX,
+                                        onClick = {
+                                            if (Profiles.list.size < Profiles.MAX) dialog = "new"
+                                        },
+                                    )
+                                }
+                                item {
+                                    SettingRow(
+                                        title = "Profilname ändern",
+                                        subtitle = null,
+                                        value = Profiles.active.name,
+                                        onClick = { dialog = "rename" },
+                                    )
+                                }
+                                item {
+                                    SettingRow(
+                                        title = "PIN für dieses Profil",
+                                        subtitle = "Fragt beim Öffnen des Profils nach vier Ziffern. Das ist ein Zugangsschutz, kein Jugendschutz: Inhalte werden dadurch nicht gefiltert.",
+                                        value = if (Profiles.active.hasPin) "An" else "Aus",
+                                        toggle = Profiles.active.hasPin,
+                                        onClick = { dialog = if (Profiles.active.hasPin) "pin-off" else "pin-new" },
+                                    )
+                                }
+                                if (Profiles.activeId != Profiles.MAIN) {
+                                    item {
+                                        SettingRow(
+                                            title = "Dieses Profil löschen",
+                                            subtitle = "Entfernt das Profil mit allen seinen Abos, Playlists und dem Verlauf.",
+                                            value = "Löschen",
+                                            onClick = { dialog = "delete" },
+                                        )
+                                    }
+                                }
+                            }
+                            SettingsCategory.Data -> {
+                                settingsSection("Abos & Backup")
+                                item {
+                                    SettingRow(
+                                        title = "Abos importieren",
+                                        subtitle = "Aus YouTube (Google Takeout, abos.csv), NewPipe oder FreeTube: Handy-Fernbedienung einschalten, die Seite am Handy öffnen und die Datei unter „Abos importieren“ wählen.",
+                                        value = Store.subs.size.toString() + " Abos",
+                                        onClick = {
+                                            if (!Store.remoteEnabled) {
+                                                Store.setRemoteEnabled(true)
+                                                RemoteServer.sync()
+                                            }
+                                            // Mit QR-Code, damit man die Seite am Handy nicht abtippen muss.
+                                            dialog = "phone"
+                                        },
+                                    )
+                                }
+                                item {
+                                    SettingRow(
+                                        title = "Backup speichern",
+                                        subtitle = backupMessage ?: "Einstellungen, Abos, Verlauf und Playlists in eine Datei sichern (oder per Handy-Fernbedienung laden).",
+                                        value = "Speichern",
+                                        onClick = {
+                                            scope.launch {
+                                                val text = Store.exportJson()
+                                                backupMessage = try {
+                                                    withContext(Dispatchers.IO) { backupFile.writeText(text) }
+                                                    "Gespeichert in " + backupFile.absolutePath
+                                                } catch (e: Exception) {
+                                                    "Speichern fehlgeschlagen"
+                            }
+                        }
+                    },
                 )
             }
-        }
-        // Handy verbinden (QR-Code) und Einrichtungs-Assistent
-        if (RemoteServer.running) {
             item {
                 SettingRow(
-                    title = "Handy verbinden",
-                    subtitle = "Zeigt einen QR-Code mit der Adresse der Fernbedienung. Die PIN gibst du am Handy selbst ein.",
-                    value = "QR-Code zeigen",
-                    onClick = { dialog = "phone" },
+                    title = "Backup einspielen",
+                    subtitle = "Liest " + backupFile.name + " aus demselben Ordner und ersetzt die aktuellen Daten.",
+                    value = if (backupFile.exists()) "Einspielen" else "Keine Datei",
+                    onClick = {
+                        scope.launch {
+                            val text = try {
+                                withContext(Dispatchers.IO) { if (backupFile.exists()) backupFile.readText() else null }
+                            } catch (e: Exception) {
+                                null
+                            }
+                            backupMessage = when {
+                                text == null -> "Keine Backup-Datei gefunden"
+                                Store.importJson(text) -> "Backup eingespielt"
+                                else -> "Das ist kein gültiges VexoTube-Backup"
+                            }
+                        }
+                    },
                 )
             }
-        }
-        item {
-            SettingRow(
-                title = "Einrichtung erneut starten",
-                subtitle = "Der Assistent vom ersten Start: Aussehen, Wiedergabe und Abos übernehmen.",
-                value = "Starten",
-                onClick = { Store.setOnboardingDone(false) },
-            )
-        }
-        item {
-            SettingRow(
-                title = "Profil wechseln",
-                subtitle = "Aktiv: " + Profiles.active.name + ". Jedes Profil hat eigene Abos, Verlauf, Playlists und Einstellungen.",
-                value = "Wechseln",
-                onClick = {
-                    Profiles.cancelable = true
-                    Profiles.picking = true
-                },
-            )
-        }
-        item {
-            SettingRow(
-                title = "Neues Profil",
-                subtitle = "Zum Beispiel für Partner oder Kinder. Bis zu " + Profiles.MAX + " Profile.",
-                value = Profiles.list.size.toString() + " von " + Profiles.MAX,
-                onClick = {
-                    if (Profiles.list.size < Profiles.MAX) dialog = "new"
-                },
-            )
-        }
-        item {
-            SettingRow(
-                title = "Profilname ändern",
-                subtitle = null,
-                value = Profiles.active.name,
-                onClick = { dialog = "rename" },
-            )
-        }
-        item {
-            SettingRow(
-                title = "PIN für dieses Profil",
-                subtitle = "Fragt beim Öffnen des Profils nach vier Ziffern. Das ist ein Zugangsschutz, kein Jugendschutz: Inhalte werden dadurch nicht gefiltert.",
-                value = if (Profiles.active.hasPin) "An" else "Aus",
-                onClick = { dialog = if (Profiles.active.hasPin) "pin-off" else "pin-new" },
-            )
-        }
-        if (Profiles.activeId != Profiles.MAIN) {
+                settingsSection("Aufräumen")
             item {
                 SettingRow(
-                    title = "Dieses Profil löschen",
-                    subtitle = "Entfernt das Profil mit allen seinen Abos, Playlists und dem Verlauf.",
-                    value = "Löschen",
-                    onClick = { dialog = "delete" },
+                    title = "Verlauf löschen",
+                    subtitle = "Entfernt alle angesehenen Videos und Fortsetzungs-Positionen.",
+                    value = "${Store.history.size} Einträge",
+                    onClick = { Store.clearHistory() },
                 )
             }
-        }
-        item {
-            SettingRow(
-                title = "Ausgeblendete Kanäle",
-                subtitle = "Kanäle, die du über das Menü eines Videos ausgeblendet hast (OK lange drücken). OK blendet sie wieder ein.",
-                value = Store.hidden.size.toString(),
-                onClick = { dialog = "hidden" },
-            )
-        }
-        item {
-            SettingRow(
-                title = "Abos importieren",
-                subtitle = "Aus YouTube (Google Takeout, abos.csv), NewPipe oder FreeTube: Handy-Fernbedienung einschalten, die Seite am Handy öffnen und die Datei unter „Abos importieren“ wählen.",
-                value = Store.subs.size.toString() + " Abos",
-                onClick = {
-                    if (!Store.remoteEnabled) {
-                        Store.setRemoteEnabled(true)
-                        RemoteServer.sync()
-                    }
-                    // Mit QR-Code, damit man die Seite am Handy nicht abtippen muss.
-                    dialog = "phone"
-                },
-            )
-        }
-        item {
-            SettingRow(
-                title = "Fehlerprotokoll",
-                subtitle = if (CrashLog.exists) {
-                    CrashLog.sizeKb().toString() + " KB gespeichert. Am Handy lässt sich die ganze Datei öffnen (Handy-Fernbedienung)."
-                } else {
-                    "Noch nichts aufgezeichnet. Abstürze und Videos, die nicht abspielbar waren, landen hier."
-                },
-                value = if (CrashLog.exists) "Anzeigen" else "Leer",
-                onClick = { if (CrashLog.exists) dialog = "log" },
-            )
-        }
-        item {
-            SettingRow(
-                title = "Backup speichern",
-                subtitle = backupMessage ?: "Einstellungen, Abos, Verlauf und Playlists in eine Datei sichern (oder per Handy-Fernbedienung laden).",
-                value = "Speichern",
-                onClick = {
-                    scope.launch {
-                        val text = Store.exportJson()
-                        backupMessage = try {
-                            withContext(Dispatchers.IO) { backupFile.writeText(text) }
-                            "Gespeichert in " + backupFile.absolutePath
-                        } catch (e: Exception) {
-                            "Speichern fehlgeschlagen"
+            item {
+                SettingRow(
+                    title = "Letzte Suchen löschen",
+                    subtitle = "Leert die Liste der zuletzt gesuchten Begriffe.",
+                    value = "${Store.recentSearches.size} Einträge",
+                    onClick = { Store.clearSearches() },
+                )
+            }
+                            }
+                            SettingsCategory.Network -> {
+                                settingsSection("Verbindung")
+                                item {
+                                    SettingRow(
+                                        title = "Verbindung testen",
+                                        subtitle = "Prüft in ein paar Sekunden, ob Videos auf diesem Gerät und in diesem Netz zuverlässig laufen, und erklärt Probleme (z. B. Fehler 403 oder Ruckeln). Das Ergebnis steht auch im Fehlerprotokoll.",
+                                        value = "Testen",
+                                        onClick = { dialog = "diagnose" },
+                                    )
+                                }
+                                settingsSection("Handy-Fernbedienung")
+                                item {
+                                    val address = RemoteServer.addresses().firstOrNull()
+                                    SettingRow(
+                                        title = "Handy-Fernbedienung",
+                                        subtitle = if (RemoteServer.running && address != null) {
+                                            "Am Handy im selben WLAN öffnen: http://" + address + ":" + RemoteServer.port + "/?pin=" + Store.remotePin
+                                        } else if (RemoteServer.running) {
+                                            "Läuft, aber der Fernseher hat keine WLAN-Adresse gefunden."
+                                        } else {
+                                            "Links abspielen, suchen, steuern und Backup laden – vom Handy im WLAN. Geschützt mit einer PIN."
+                                        },
+                                        value = if (Store.remoteEnabled) "An" else "Aus",
+                                        toggle = Store.remoteEnabled,
+                                        onClick = {
+                                            Store.setRemoteEnabled(!Store.remoteEnabled)
+                                            RemoteServer.sync()
+                                        },
+                                    )
+                                }
+                                if (Store.remoteEnabled) {
+                                    item {
+                                        SettingRow(
+                                            title = "Neue PIN für die Fernbedienung",
+                                            subtitle = "Aktuelle PIN: " + Store.remotePin,
+                                            value = "Neu würfeln",
+                                            onClick = { Store.newRemotePin() },
+                                        )
+                                    }
+                                }
+                                if (RemoteServer.running) {
+                                    item {
+                                        SettingRow(
+                                            title = "Handy verbinden",
+                                            subtitle = "Zeigt einen QR-Code mit der Adresse der Fernbedienung. Die PIN gibst du am Handy selbst ein.",
+                                            value = "QR-Code zeigen",
+                                            onClick = { dialog = "phone" },
+                                        )
+                                    }
+                                }
+                            }
+                            SettingsCategory.About -> {
+                                settingsSection("Version")
+                                item {
+                                    val update = Updater.available
+                                    SettingRow(
+                                        title = "Update",
+                                        subtitle = Updater.status ?: if (update != null) {
+                                            "Neu: " + update.versionName + (if (update.notes.isNotBlank()) " – " + update.notes else "") +
+                                                ". Drücken zum Herunterladen und Installieren."
+                                        } else {
+                                            "Sucht auf GitHub nach einer neueren Version."
+                                        },
+                                        value = if (update != null) "Installieren" else "Jetzt prüfen",
+                                        onClick = {
+                                            scope.launch {
+                                                if (Updater.available != null) Updater.install(context) else Updater.check(context, silent = false)
+                                            }
+                                        },
+                                    )
+                                }
+                                settingsSection("Hilfe")
+                                item {
+                                    SettingRow(
+                                        title = "Fehlerprotokoll",
+                                        subtitle = if (CrashLog.exists) {
+                                            CrashLog.sizeKb().toString() + " KB gespeichert. Am Handy lässt sich die ganze Datei öffnen (Handy-Fernbedienung)."
+                                        } else {
+                                            "Noch nichts aufgezeichnet. Abstürze und Videos, die nicht abspielbar waren, landen hier."
+                                        },
+                                        value = if (CrashLog.exists) "Anzeigen" else "Leer",
+                                        onClick = { if (CrashLog.exists) dialog = "log" },
+                                    )
+                                }
+                                item {
+                                    SettingRow(
+                                        title = "Einrichtung erneut starten",
+                                        subtitle = "Der Assistent vom ersten Start: Aussehen, Wiedergabe und Abos übernehmen.",
+                                        value = "Starten",
+                                        onClick = { Store.setOnboardingDone(false) },
+                                    )
+                                }
+                                item {
+                                    Text(
+                                        modifier = Modifier.padding(top = 10.dp),
+                                        text = "VexoTube " + Updater.installedName(context) + " · Die Inhalte stammen von YouTube und gehören den jeweiligen Rechteinhabern. " +
+                                            "VexoTube ist kein Produkt von YouTube oder Google. " +
+                                            "Das Überspringen von Abschnitten nutzt die Community-Datenbank von SponsorBlock, die Dislike-Zahlen stammen von Return YouTube Dislike.",
+                                        style = Type.meta,
+                                        color = Pal.TextDim,
+                                    )
+                                }
+                            }
                         }
                     }
-                },
-            )
-        }
-        item {
-            SettingRow(
-                title = "Backup einspielen",
-                subtitle = "Liest " + backupFile.name + " aus demselben Ordner und ersetzt die aktuellen Daten.",
-                value = if (backupFile.exists()) "Einspielen" else "Keine Datei",
-                onClick = {
-                    scope.launch {
-                        val text = try {
-                            withContext(Dispatchers.IO) { if (backupFile.exists()) backupFile.readText() else null }
-                        } catch (e: Exception) {
-                            null
-                        }
-                        backupMessage = when {
-                            text == null -> "Keine Backup-Datei gefunden"
-                            Store.importJson(text) -> "Backup eingespielt"
-                            else -> "Das ist kein gültiges VexoTube-Backup"
-                        }
-                    }
-                },
-            )
-        }
-        item {
-            SettingRow(
-                title = "Letzte Suchen löschen",
-                subtitle = "Leert die Liste der zuletzt gesuchten Begriffe.",
-                value = "${Store.recentSearches.size} Einträge",
-                onClick = { Store.clearSearches() },
-            )
-        }
-        item {
-            Text(
-                modifier = Modifier.padding(top = 10.dp),
-                text = "VexoTube " + Updater.installedName(context) + " · Die Inhalte stammen von YouTube und gehören den jeweiligen Rechteinhabern. " +
-                    "VexoTube ist kein Produkt von YouTube oder Google. " +
-                    "Das Überspringen von Abschnitten nutzt die Community-Datenbank von SponsorBlock, die Dislike-Zahlen stammen von Return YouTube Dislike.",
-                style = Type.meta,
-                color = Pal.TextDim,
-            )
+                }
+            }
         }
     }
+
 
     when (dialog) {
         "new" -> TextEntryDialog(
@@ -890,35 +1022,14 @@ fun SettingsScreen() {
     }
 }
 
-@Composable
-internal fun SettingRow(
-    title: String,
-    subtitle: String?,
-    value: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Focusable(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        focusedScale = 1.02f,
-    ) { focused ->
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .background(if (focused) Color(0x2EFFFFFF) else Color(0x12FFFFFF))
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = Type.button, color = Pal.Text)
-                if (subtitle != null) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(subtitle, style = Type.meta, color = Pal.TextDim)
-                }
-            }
-            Text(value, style = Type.button, color = Pal.AccentSoft)
-        }
-    }
+/** Kurze Zusammenfassung unter dem Namen einer Kategorie. */
+private fun settingsHint(category: SettingsCategory, context: android.content.Context): String = when (category) {
+    SettingsCategory.General -> "Animationen: " + UiTuning.motionLabel(Store.motionLevel)
+    SettingsCategory.Playback -> "Bis " + heightLabel(Store.maxHeight)
+    SettingsCategory.Audio -> if (Store.audioTrackPreference == 1) "Gerätesprache" else "Originalsprache"
+    SettingsCategory.Content -> if (Store.personalHome) "Startseite nach Verlauf" else "Standard-Startseite"
+    SettingsCategory.Account -> Profiles.active.name
+    SettingsCategory.Data -> Store.subs.size.toString() + " Abos"
+    SettingsCategory.Network -> if (RemoteServer.running) "Fernbedienung an" else "Fernbedienung aus"
+    SettingsCategory.About -> if (Updater.available != null) "Update bereit" else "Version " + Updater.installedName(context)
 }

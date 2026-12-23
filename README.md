@@ -3,13 +3,14 @@
 YouTube-Client nur für **Android TV** (Kotlin, Jetpack Compose, Media3/ExoPlayer, NewPipeExtractor).
 Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
 
-> **Stand (2.0.5):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
+> **Stand (2.0.6):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
 > (Startseite nach dem Verlauf, automatische Qualität, Kanal-Gruppen, Kapitel mit Vorschaubildern, Warteschlange, Fehlerprotokoll, Reihe „Ähnliche Videos“ im Player, Weiterschauen auf dem Startbildschirm, Menü bei langem OK, Profile und PIN, Kommentare, Abo-Import, Hintergrund-Wiedergabe, automatische Bildrate,
 > Handy-Fernbedienung, Auto-Update, DeArrow-Bilder).
 > Rechne mit Fehlerbehebung nach den ersten Tests auf dem Gerät.
 
 ## Funktionen
 
+- **Neue Einstellungen und neuer Player (2.0.6):** Die Einstellungen sind in acht Kategorien geteilt (Allgemein, Wiedergabe & Qualität, Audio & Untertitel, Inhalte & Startseite, Profile, Daten & Backup, Netzwerk & Fernbedienung, Über & Update): links die Liste, rechts die Zeilen der gewählten Kategorie, An/Aus als Schalter. Der Player zeigt unten eine Glasfläche mit Zeit, Restzeit, Kapitelnamen unter der Leiste, beschrifteten Tasten (Vorheriges, Zurück, Pause, Vor, Nächstes, Untertitel, Qualität, Tempo, Kanal, Vorschläge, Mehr), Uhrzeit oben rechts und einer Karte „Als Nächstes“.
 - **Weicheres Spulen und Öffnen (2.0.5):** Die Suchleiste gleitet beim Spulen und beim Abspielen jedes Bild weiter, statt in Schritten zu springen. Das Vorschaubild folgt der Leiste, behält das letzte Bild, bis das nächste geladen ist, und blendet ein und aus. Beim Öffnen eines Videos blendet ein schwarzer Vorhang über der Liste ein, Vorschaubild und Titel wachsen heran und blenden am Ende weich aus. Der Lade-Kreisel erscheint erst nach einem Moment und blinkt bei kurzem Puffern nicht mehr. Bei „Reduziert“ kürzer, bei „Aus“ ohne Animation.
 - **Schneller zum Kanal (2.0.4):** Im Player gibt es in der Steuerleiste einen Knopf „Kanal“. Im Menü einer Videokarte (OK lange drücken) steht „Zum Kanal“ jetzt ganz oben und hat sofort den Fokus. Wird der Speicher knapp, steht das im Fehlerprotokoll.
 - **Robuster im Alltag (2.0.3):** Das Laden der Videoinfos bricht nach 30 Sekunden mit klarer Meldung ab. Kehrt das Netz nach einem Ausfall zurück, laden Fehlerseiten und das Video von selbst neu. Kurze Aussetzer in Suche, Kanälen und Listen werden einmal wiederholt. Ändert YouTube etwas, sagt die App das verständlich und sucht ein Update. Ein beschädigter Eintrag in Verlauf, Abos oder Playlists macht nicht mehr die ganze Liste leer (der Rohtext bleibt als „.defekt“ erhalten), und der Verlauf wird beim Schauen seltener komplett neu geschrieben. Stürzt die App zweimal kurz nach dem Start ab, setzt der sichere Start Größe, Bildrand, Animationen, HDR und Lautstärke-Angleichung zurück; nach einem Absturz zeigt die App einen Hinweis. Das Update wird erst als vollständige Datei abgelegt.

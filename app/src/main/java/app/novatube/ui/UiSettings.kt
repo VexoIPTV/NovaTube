@@ -39,6 +39,7 @@ fun LazyListScope.uiSettingItems() {
             title = "Zurück zum Beenden doppelt bestätigen",
             subtitle = "Auf der Startseite erscheint beim ersten Zurück ein Hinweis. Erst das zweite Zurück beendet die App.",
             value = if (Store.confirmExit) "An" else "Aus",
+            toggle = Store.confirmExit,
             onClick = { Store.setConfirmExit(!Store.confirmExit) },
         )
     }

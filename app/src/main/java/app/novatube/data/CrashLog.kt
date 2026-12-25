@@ -55,6 +55,12 @@ object CrashLog {
 
     fun read(): String = if (exists) file.readText() else ""
 
+    /** Kurzfassung des letzten Eintrags (Fehlername, Gerät, eigene Aufrufzeilen) für den Fernseher. */
+    fun summary(): String = CrashSummary.summarize(CrashSummary.lastEntry(read()))
+
+    /** Zeit und Titel der letzten [count] Einträge, älteste zuerst. */
+    fun headlines(count: Int): List<String> = CrashSummary.headlines(read(), count)
+
     /** Die letzten [chars] Zeichen, für die Anzeige auf dem Fernseher. */
     fun tail(chars: Int): String {
         val text = read()

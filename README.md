@@ -3,13 +3,14 @@
 YouTube-Client nur für **Android TV** (Kotlin, Jetpack Compose, Media3/ExoPlayer, NewPipeExtractor).
 Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
 
-> **Stand (2.0.6):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
+> **Stand (2.0.7):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
 > (Startseite nach dem Verlauf, automatische Qualität, Kanal-Gruppen, Kapitel mit Vorschaubildern, Warteschlange, Fehlerprotokoll, Reihe „Ähnliche Videos“ im Player, Weiterschauen auf dem Startbildschirm, Menü bei langem OK, Profile und PIN, Kommentare, Abo-Import, Hintergrund-Wiedergabe, automatische Bildrate,
 > Handy-Fernbedienung, Auto-Update, DeArrow-Bilder).
 > Rechne mit Fehlerbehebung nach den ersten Tests auf dem Gerät.
 
 ## Funktionen
 
+- **Lesbares Fehlerprotokoll (2.0.7):** Die Anzeige in den Einstellungen zeigt vom letzten Eintrag den Fehlernamen, Version und Gerät, die ersten Aufrufzeilen und alle Zeilen aus dem eigenen Code, dazu die Liste der letzten Einträge. Vorher war nur das Ende der Datei zu sehen, und der Fehlername oben fehlte.
 - **Neue Einstellungen und neuer Player (2.0.6):** Die Einstellungen sind in acht Kategorien geteilt (Allgemein, Wiedergabe & Qualität, Audio & Untertitel, Inhalte & Startseite, Profile, Daten & Backup, Netzwerk & Fernbedienung, Über & Update): links die Liste, rechts die Zeilen der gewählten Kategorie, An/Aus als Schalter. Der Player zeigt unten eine Glasfläche mit Zeit, Restzeit, Kapitelnamen unter der Leiste, beschrifteten Tasten (Vorheriges, Zurück, Pause, Vor, Nächstes, Untertitel, Qualität, Tempo, Kanal, Vorschläge, Mehr), Uhrzeit oben rechts und einer Karte „Als Nächstes“.
 - **Weicheres Spulen und Öffnen (2.0.5):** Die Suchleiste gleitet beim Spulen und beim Abspielen jedes Bild weiter, statt in Schritten zu springen. Das Vorschaubild folgt der Leiste, behält das letzte Bild, bis das nächste geladen ist, und blendet ein und aus. Beim Öffnen eines Videos blendet ein schwarzer Vorhang über der Liste ein, Vorschaubild und Titel wachsen heran und blenden am Ende weich aus. Der Lade-Kreisel erscheint erst nach einem Moment und blinkt bei kurzem Puffern nicht mehr. Bei „Reduziert“ kürzer, bei „Aus“ ohne Animation.
 - **Schneller zum Kanal (2.0.4):** Im Player gibt es in der Steuerleiste einen Knopf „Kanal“. Im Menü einer Videokarte (OK lange drücken) steht „Zum Kanal“ jetzt ganz oben und hat sofort den Fokus. Wird der Speicher knapp, steht das im Fehlerprotokoll.

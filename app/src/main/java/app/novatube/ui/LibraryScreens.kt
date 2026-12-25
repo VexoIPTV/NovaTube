@@ -1016,7 +1016,14 @@ fun SettingsScreen() {
                     dialog = null
                 },
             )
-            Text(CrashLog.tail(1600), style = Type.meta, color = Pal.TextDim)
+            // Kurzfassung statt des Endes der Datei: So steht der Fehlername oben und ist auf dem Foto zu lesen.
+            Text("Letzter Eintrag", style = Type.button, color = Pal.Text)
+            Text(CrashLog.summary(), style = Type.meta, color = Pal.TextDim)
+            val earlier = CrashLog.headlines(6)
+            if (earlier.size > 1) {
+                Text("Alle Einträge (neuester unten)", style = Type.button, color = Pal.Text)
+                Text(earlier.joinToString("\n"), style = Type.meta, color = Pal.TextDim)
+            }
         }
         else -> Unit
     }

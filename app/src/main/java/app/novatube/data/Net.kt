@@ -2,7 +2,6 @@ package app.novatube.data
 
 import okhttp3.Dns
 import okhttp3.OkHttpClient
-import java.net.Inet4Address
 import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 
@@ -26,10 +25,33 @@ object Net {
         override fun lookup(hostname: String): List<InetAddress> {
             val all = Dns.SYSTEM.lookup(hostname)
             if (!isGoogleHost(hostname)) return all
-            val v4 = all.filterIsInstance<Inet4Address>()
-            if (v4.isEmpty()) return all
-            return v4 + all.filter { it !is Inet4Address }
+            if (AddressOrder.hasIpv6(all)) Net.ipv6Seen = true
+            return AddressOrder.order(all, Net.ipv6First())
         }
+    }
+
+    /** Steht in dieser Sitzung IPv6 zur Verfügung? Wird beim Auflösen von Google-Adressen gemerkt. */
+    @Volatile
+    var ipv6Seen: Boolean = false
+        private set
+
+    /** Nach einer erfolgreichen IPv6-Abfrage bleibt IPv6 in dieser Sitzung vorn (nur bei „Automatisch“). */
+    @Volatile
+    private var autoIpv6: Boolean = false
+
+    fun ipv6First(): Boolean = AddressOrder.ipv6First(Store.ipMode, autoIpv6)
+
+    /**
+     * Stellt im Automatik-Modus auf IPv6 um (oder zurück). Gibt false zurück, wenn nichts zu ändern ist, weil die
+     * Reihenfolge fest eingestellt ist oder schon so steht. Alte Verbindungen werden verworfen, denn YouTube bindet
+     * Stream-Adressen an die Adresse, mit der sie abgefragt wurden.
+     */
+    fun switchAutoIpv6(on: Boolean): Boolean {
+        if (Store.ipMode != 0 || autoIpv6 == on) return false
+        if (on && !ipv6Seen) return false
+        autoIpv6 = on
+        resetConnections()
+        return true
     }
 
     val client: OkHttpClient by lazy {

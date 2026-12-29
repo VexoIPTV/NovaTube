@@ -10,7 +10,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import androidx.core.text.HtmlCompat
 import okhttp3.Request
@@ -201,6 +203,64 @@ object YouTubeRepo {
     private const val INFO_TTL_MS = 15 * 60 * 1000L
     private const val INFO_MAX = 16
 
+    private val block = BlockTracker()
+    private val prefetchGate = PrefetchGate()
+    private val switchLock = Mutex()
+
+    /**
+     * Holt die Videoinfos. Bei kurzen Verbindungsaussetzern gibt es einen zweiten Versuch. Bei der YouTube-Sperre
+     * („kein Bot“) probiert die App im Automatik-Modus einmal die andere Adressart (IPv6): Viele Anschlüsse teilen sich
+     * eine IPv4-Adresse mit Nachbarn, und dann trifft die Sperre alle, während die eigene IPv6-Adresse frei ist.
+     */
+    private suspend fun fetchInfo(url: String): StreamInfo {
+        val startedV6 = Net.ipv6First()
+        try {
+            val info = infoOnce(url)
+            block.noteSuccess()
+            return info
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (ErrorKinds.classify(e) != ErrorKinds.Kind.Blocked) throw e
+            block.noteBlocked(System.currentTimeMillis())
+            // Mehrere Abrufe können gleichzeitig scheitern: nur der erste stellt um, die anderen probieren es
+            // einfach mit der neuen Einstellung noch einmal.
+            val mayRetry = switchLock.withLock {
+                if (Net.ipv6First() != startedV6) true else Net.switchAutoIpv6(!startedV6)
+            }
+            if (!mayRetry) throw e
+            // Gespeicherte Infos hängen an der alten Adresse und taugen nicht mehr (außer dem laufenden Abruf selbst).
+            val key = videoIdOf(url)
+            synchronized(infoCache) { infoCache.keys.retainAll { it == key } }
+            val family = if (startedV6) "IPv4" else "IPv6"
+            CrashLog.note("YouTube-Sperre", "Zweiter Versuch über $family")
+            try {
+                val info = infoOnce(url)
+                block.noteSuccess()
+                CrashLog.note("YouTube-Sperre umgangen", "Läuft jetzt über $family")
+                return info
+            } catch (e2: CancellationException) {
+                throw e2
+            } catch (e2: Exception) {
+                // Auch die andere Adressart hilft nicht: zurückstellen, damit nichts halb umgestellt bleibt.
+                switchLock.withLock { if (Net.ipv6First() != startedV6) Net.switchAutoIpv6(startedV6) }
+                throw e2
+            }
+        }
+    }
+
+    private suspend fun infoOnce(url: String): StreamInfo =
+        try {
+            StreamInfo.getInfo(service, url)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!ErrorKinds.isTransient(e)) throw e
+            Net.resetConnections()
+            delay(700L)
+            StreamInfo.getInfo(service, url)
+        }
+
     private fun infoFor(url: String, fresh: Boolean): Deferred<StreamInfo> {
         val key = videoIdOf(url)
         val now = System.currentTimeMillis()
@@ -209,18 +269,7 @@ object YouTubeRepo {
             if (!fresh && hit != null && now - hit.createdAt < INFO_TTL_MS && !hit.deferred.isCancelled) {
                 return hit.deferred
             }
-            val job = infoScope.async {
-                try {
-                    StreamInfo.getInfo(service, url)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    if (!ErrorKinds.isTransient(e)) throw e
-                    Net.resetConnections()
-                    delay(700L)
-                    StreamInfo.getInfo(service, url)
-                }
-            }
+            val job = infoScope.async { fetchInfo(url) }
             job.invokeOnCompletion { error ->
                 if (error != null) {
                     synchronized(infoCache) {
@@ -241,11 +290,25 @@ object YouTubeRepo {
     suspend fun streamInfo(url: String, fresh: Boolean = false): StreamInfo =
         infoFor(url, fresh).await()
 
-    /** Lädt die Videoinfos schon im Hintergrund vor (Fehler werden ignoriert). */
+    /**
+     * Lädt die Videoinfos schon im Hintergrund vor (Fehler werden ignoriert). Es läuft immer nur ein Vorladen zugleich,
+     * und bei einer YouTube-Sperre gar keins: Wer schnell durch die Karten läuft, soll YouTube nicht mit Anfragen für
+     * Videos überschütten, die er nie öffnet. Das macht eine Adresse sonst schneller auffällig.
+     */
     fun prefetch(url: String) {
         if (url.isBlank()) return
-        infoFor(url, false)
+        val key = videoIdOf(url)
+        val now = System.currentTimeMillis()
+        synchronized(infoCache) {
+            val hit = infoCache[key]
+            if (hit != null && now - hit.createdAt < INFO_TTL_MS && !hit.deferred.isCancelled) return
+        }
+        if (!prefetchGate.tryStart(block.isBlocked(now))) return
+        infoFor(url, false).invokeOnCompletion { prefetchGate.finish() }
     }
+
+    /** Ist YouTube gerade dabei, diese Verbindung zu sperren? (Für Hinweise in der Oberfläche.) */
+    fun blocked(): Boolean = block.isBlocked(System.currentTimeMillis())
 
     /** Baut aus den Videoinfos einen Eintrag (z. B. für Videos, die per Handy-Link geöffnet werden). */
     fun videoFromInfo(info: StreamInfo): VideoItem {
@@ -263,6 +326,11 @@ object YouTubeRepo {
             isLive = info.streamType == org.schabi.newpipe.extractor.stream.StreamType.LIVE_STREAM,
             isShort = false,
         )
+    }
+
+    /** Verwirft alle gespeicherten Infos (z. B. nach dem Wechsel der Adressart, denn Stream-Adressen hängen an der IP). */
+    fun forgetAll() {
+        synchronized(infoCache) { infoCache.clear() }
     }
 
     /** Verwirft gespeicherte Infos, z. B. wenn die Stream-Adressen nicht mehr gehen. */

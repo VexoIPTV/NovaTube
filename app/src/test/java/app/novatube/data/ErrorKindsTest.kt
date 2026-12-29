@@ -16,6 +16,7 @@ private class GeographicRestrictionException(m: String) : Exception(m)
 private class PrivateContentException(m: String) : Exception(m)
 private class PaidContentException(m: String) : Exception(m)
 private class ReCaptchaException(m: String) : IOException(m)
+private class SignInConfirmNotBotException(m: String) : Exception(m)
 private class ParsingException(m: String, cause: Throwable? = null) : Exception(m, cause)
 private class ExtractionException(m: String, cause: Throwable? = null) : Exception(m, cause)
 private class ContentNotAvailableException(m: String) : Exception(m)
@@ -33,6 +34,18 @@ class ErrorKindsTest {
     @Test
     fun bestaetigungsabfrage_istKeinNetzfehler_obwohlSieEinIOFehlerIst() {
         assertEquals(Kind.Captcha, ErrorKinds.classify(ReCaptchaException("x")))
+    }
+
+    @Test
+    fun youtubeSperre_wirdAlsEigeneArtErkanntUndNichtWiederholt() {
+        val e = SignInConfirmNotBotException("YouTube probably temporarily blocked this IP, got error LOGIN_REQUIRED")
+        assertEquals(Kind.Blocked, ErrorKinds.classify(e))
+        // auch wenn der Extraktor sie in einen anderen Fehler einpackt
+        assertEquals(Kind.Blocked, ErrorKinds.classify(ExtractionException("Abruf", e)))
+        assertFalse(ErrorKinds.isTransient(e))
+        val text = ErrorKinds.message(Kind.Blocked, e)
+        assertTrue(text.contains("IP-Sperre"))
+        assertTrue(text.contains("Router"))
     }
 
     @Test

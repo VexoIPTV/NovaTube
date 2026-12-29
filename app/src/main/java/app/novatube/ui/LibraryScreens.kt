@@ -1,6 +1,8 @@
 package app.novatube.ui
 
+import app.novatube.data.AddressOrder
 import app.novatube.data.CrashLog
+import app.novatube.data.Net
 import androidx.compose.runtime.key
 import app.novatube.data.Profiles
 import androidx.compose.foundation.background
@@ -819,6 +821,19 @@ fun SettingsScreen() {
                                         subtitle = "Prüft in ein paar Sekunden, ob Videos auf diesem Gerät und in diesem Netz zuverlässig laufen, und erklärt Probleme (z. B. Fehler 403 oder Ruckeln). Das Ergebnis steht auch im Fehlerprotokoll.",
                                         value = "Testen",
                                         onClick = { dialog = "diagnose" },
+                                    )
+                                }
+                                item {
+                                    SettingRow(
+                                        title = "Internetadresse für YouTube",
+                                        subtitle = "Automatisch: IPv4, und bei einer YouTube-Sperre („kein Bot“) probiert die App von selbst IPv6, falls dein Anschluss das hat. " +
+                                            "„IPv6 zuerst“ nutzt es sofort. Hilft, wenn YouTube die gemeinsame IPv4-Adresse deines Anbieters sperrt.",
+                                        value = AddressOrder.modeLabel(Store.ipMode),
+                                        onClick = {
+                                            Store.setIpMode(AddressOrder.nextMode(Store.ipMode))
+                                            Net.resetConnections()
+                                            YouTubeRepo.forgetAll()
+                                        },
                                     )
                                 }
                                 settingsSection("Handy-Fernbedienung")

@@ -109,6 +109,8 @@ object Store {
     private val oledPref = BoolPref("oledBlack", false)
     // Darstellung am Fernseher: gehört zum Gerät, nicht zum Profil, und kommt nicht ins Backup.
     private val motionLevelPref = IntPref("motionLevel", 0, device = true)
+    // Welche Internetadresse-Art (IPv4/IPv6) für YouTube zuerst probiert wird: gehört zum Anschluss, nicht zum Profil.
+    private val ipModePref = IntPref("ipMode", 0, device = true)
     private val uiScalePref = IntPref("uiScalePercent", 100, device = true)
     private val overscanPref = IntPref("overscanDp", 0, device = true)
     private val confirmExitPref = BoolPref("confirmExit", true, device = true)
@@ -155,6 +157,13 @@ object Store {
 
     fun setOledBlack(value: Boolean) {
         oledPref.value = value
+    }
+
+    /** Adressart für YouTube: 0 Automatisch, 1 IPv6 zuerst, 2 IPv4 zuerst. */
+    val ipMode: Int get() = ipModePref.value
+
+    fun setIpMode(value: Int) {
+        ipModePref.value = value
     }
 
     /** Animations-Stufe: 0 Voll, 1 Reduziert, 2 Aus. */

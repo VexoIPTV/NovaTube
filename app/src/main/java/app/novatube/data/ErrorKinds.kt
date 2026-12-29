@@ -11,7 +11,7 @@ import java.io.IOException
  */
 object ErrorKinds {
 
-    enum class Kind { AgeRestricted, Geographic, Private, Paid, Captcha, Offline, Network, Changed, Other }
+    enum class Kind { AgeRestricted, Geographic, Private, Paid, Blocked, Captcha, Offline, Network, Changed, Other }
 
     private fun chain(e: Throwable): List<Throwable> {
         val out = ArrayList<Throwable>()
@@ -32,7 +32,8 @@ object ErrorKinds {
             has("Geographic") -> Kind.Geographic
             has("Private") -> Kind.Private
             has("Paid") -> Kind.Paid
-            has("ReCaptcha") || has("NotBot") -> Kind.Captcha
+            has("NotBot") -> Kind.Blocked
+            has("ReCaptcha") -> Kind.Captcha
             has("UnknownHost") || has("ConnectException") || has("SocketTimeout") || has("NoRouteToHost") -> Kind.Offline
             all.any { it is IOException } -> Kind.Network
             names.any { it == "ParsingException" || it == "ExtractionException" || it.contains("JsonParser") } -> Kind.Changed
@@ -45,6 +46,8 @@ object ErrorKinds {
         Kind.Geographic -> "Dieses Video ist in deiner Region nicht verfügbar."
         Kind.Private -> "Dieses Video ist privat."
         Kind.Paid -> "Dieses Video ist kostenpflichtig."
+        Kind.Blocked -> "YouTube blockiert gerade die Verbindung deines Internetanschlusses (IP-Sperre). " +
+            "Das liegt nicht an der App. Router kurz vom Strom nehmen, im Handy-Hotspot testen oder später noch einmal versuchen."
         Kind.Captcha -> "YouTube verlangt eine Bestätigung. Bitte später noch einmal versuchen."
         Kind.Offline -> "Keine Internetverbindung."
         Kind.Network -> "Netzwerkfehler. Bitte die Verbindung prüfen."

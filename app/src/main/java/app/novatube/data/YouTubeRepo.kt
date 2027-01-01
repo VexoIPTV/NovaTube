@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
@@ -17,6 +18,8 @@ import kotlinx.coroutines.sync.withPermit
 import androidx.core.text.HtmlCompat
 import okhttp3.Request
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.ThreadFactory
 import org.schabi.newpipe.extractor.comments.CommentsInfo
 import org.schabi.newpipe.extractor.comments.CommentsInfoItem
 import org.schabi.newpipe.extractor.stream.Description
@@ -198,7 +201,23 @@ object YouTubeRepo {
     // vorab aus (prefetch); öffnet er es dann, ist die Antwort meist schon da.
     private class CachedInfo(val deferred: Deferred<StreamInfo>, val createdAt: Long)
 
-    private val infoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // Das Laden der Videoinfos rechnet viel (großes JSON, Entschlüsselung) und läuft mit etwas niedrigerer Priorität als
+    // die Oberfläche. Sonst bremst das Vorladen im Hintergrund das Scrollen auf schwachen Boxen.
+    private val infoDispatcher = Executors.newFixedThreadPool(3, ThreadFactory { task ->
+        Thread(
+            Runnable {
+                try {
+                    android.os.Process.setThreadPriority(5)
+                } catch (e: Exception) {
+                    // ohne Prioritätswechsel läuft es eben mit normaler Priorität
+                }
+                task.run()
+            },
+            "vexotube-info",
+        ).apply { isDaemon = true }
+    }).asCoroutineDispatcher()
+
+    private val infoScope = CoroutineScope(SupervisorJob() + infoDispatcher)
     private val infoCache = LinkedHashMap<String, CachedInfo>()
     private const val INFO_TTL_MS = 15 * 60 * 1000L
     private const val INFO_MAX = 16

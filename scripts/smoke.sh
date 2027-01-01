@@ -256,14 +256,19 @@ open_tab() {
 
 tour_tabs() {
   log "Seitenleiste: alle Bereiche öffnen."
-  open_tab 1 "suche"
-  # Schließt eine eventuell offene Bildschirmtastatur, sonst geht die App zur Startseite zurück.
-  key "$K_BACK" 2.5
   open_tab 2 "abos"
   open_tab 3 "playlists"
   open_tab 4 "verlauf"
   open_tab 5 "einstellungen"
-  # Einstellungen nur durchblättern (nach unten), nichts verstellen und nichts auslösen.
+  # Einstellungen: erst alle Kategorien links durchgehen (Inhalt rechts wechselt mit), dann in den Inhalt.
+  shot "einstellungen-start"
+  local k
+  for k in 1 2 3 4 5 6 7; do
+    key "$K_DOWN" 0.8
+    shot "kategorie-$k"
+  done
+  repeat_key 7 "$K_UP" 0.3
+  # Nichts verstellen und nichts auslösen: im Inhalt nur durchblättern.
   key "$K_RIGHT" 1.5
   shot "einstellungen-inhalt"
   local i
@@ -271,6 +276,10 @@ tour_tabs() {
     repeat_key 3 "$K_DOWN" 0.6
     shot "einstellungen-weiter-$i"
   done
+  # Die Suche kommt zuletzt: Sie öffnet die Bildschirmtastatur und nimmt danach alle Tasten.
+  open_tab 1 "suche"
+  # Schließt die Bildschirmtastatur, sonst geht die App zur Startseite zurück.
+  key "$K_BACK" 2.5
 }
 
 tour_zurueck() {

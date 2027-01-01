@@ -94,11 +94,14 @@ object Motion {
         MotionLevel.Off -> snap()
     }
 
-    /** Scrollen beim Wechseln des Fokus: ohne Nachschwingen, aber deutlich weicher als der Standard. */
-    val scroll: AnimationSpec<Float> get() = spring(dampingRatio = 1f, stiffness = 340f)
+    /**
+     * Scrollen beim Wechseln des Fokus: ohne Nachschwingen und zügig. Eine weichere Feder (Steifigkeit 340) brauchte
+     * gut eine Drittelsekunde und wirkte beim schnellen Durchklicken träge, weil die Liste dem Fokus hinterherlief.
+     */
+    val scroll: AnimationSpec<Float> get() = spring(dampingRatio = 1f, stiffness = 900f)
 
-    /** Auswahl-Vergrößerung: ein ganz kleines Nachfedern lässt Karten lebendig wirken. */
-    val focusScale: AnimationSpec<Float> get() = spring(dampingRatio = 0.62f, stiffness = 480f)
+    /** Auswahl-Vergrößerung: ein kleines Nachfedern lässt Karten lebendig wirken, ohne lange zu wackeln. */
+    val focusScale: AnimationSpec<Float> get() = spring(dampingRatio = 0.8f, stiffness = 900f)
 
     // ---------- Ein- und Ausblenden ----------
 

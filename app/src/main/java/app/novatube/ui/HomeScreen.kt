@@ -31,6 +31,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -61,6 +63,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -313,14 +316,17 @@ private fun HomeContent(vm: HomeViewModel, rows: List<HomeRow>, onOpenVideo: (Vi
     }
 
     // Große Vorschau oben: zeigt Bild, Titel und Infos des Videos, auf dem gerade der Fokus liegt.
-    var heroTarget by remember { mutableStateOf(vm.heroLast) }
-    var hero by remember { mutableStateOf(vm.heroLast) }
-    LaunchedEffect(heroTarget) {
-        val target = heroTarget ?: return@LaunchedEffect
-        if (target.id == hero?.id) return@LaunchedEffect
-        delay(140)
-        hero = target
-        vm.heroLast = target
+    // Die beiden Zustände werden nur im Kopfbereich selbst gelesen, nicht hier: Sonst würde bei jedem Schritt mit der
+    // Fernbedienung die ganze Startseite samt allen sichtbaren Karten neu berechnet.
+    val heroTarget = remember { mutableStateOf(vm.heroLast) }
+    val hero = remember { mutableStateOf(vm.heroLast) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { heroTarget.value }.collectLatest { target ->
+            if (target == null || target.id == hero.value?.id) return@collectLatest
+            delay(140)
+            hero.value = target
+            vm.heroLast = target
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -342,7 +348,7 @@ private fun HomeContent(vm: HomeViewModel, rows: List<HomeRow>, onOpenVideo: (Vi
                         if (focusedOnce) vm.userMoved = true
                         focusedOnce = true
                     },
-                    onHero = { heroTarget = it },
+                    onHero = { heroTarget.value = it },
                     onOpen = onOpenVideo,
                     // Neu dazukommende Reihen blenden ein, statt hereinzuspringen.
                     modifier = Modifier.animateItem(fadeInSpec = Motion.tweenOrNull(360, Motion.decelerate), placementSpec = null, fadeOutSpec = null),
@@ -378,7 +384,8 @@ private val HeroHeight = 112.dp
 
 /** Kopfbereich der Startseite: Titelbild rechts (läuft nach links aus) und Titel mit Infos links. */
 @Composable
-private fun HeroHeader(hero: VideoItem?) {
+private fun HeroHeader(heroState: State<VideoItem?>) {
+    val hero = heroState.value
     Box(
         Modifier
             .fillMaxWidth()

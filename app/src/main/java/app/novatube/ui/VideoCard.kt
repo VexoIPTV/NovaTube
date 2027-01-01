@@ -66,7 +66,8 @@ fun VideoCard(
     val watched = progress <= 0f && Store.watchedMode != 2 && Store.isWatched(video.id)
     LaunchedEffect(focused, video.url) {
         if (focused && !video.isLive) {
-            delay(450)
+            // Erst wenn der Fokus kurz ruht: Wer durch die Karten läuft, soll im Hintergrund nichts berechnen lassen.
+            delay(700)
             YouTubeRepo.prefetch(video.url)
         }
     }

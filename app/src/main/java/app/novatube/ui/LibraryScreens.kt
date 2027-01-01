@@ -413,6 +413,13 @@ fun SettingsScreen() {
         File(context.getExternalFilesDir(null) ?: context.filesDir, "VexoTube-Backup.json")
     }
     var category by remember { mutableStateOf(SettingsCategory.General) }
+    // Der Inhalt rechts folgt der Auswahl erst, wenn sie kurz stillsteht. Wer schnell durch die Kategorien läuft,
+    // löst sonst bei jedem Schritt den kompletten Neuaufbau der Zeilen aus, und die Bedienung wird träge.
+    var shownCategory by remember { mutableStateOf(SettingsCategory.General) }
+    LaunchedEffect(category) {
+        delay(110)
+        shownCategory = category
+    }
     val categoryFocus = remember { SettingsCategory.entries.associateWith { FocusRequester() } }
     val contentEntry = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -449,7 +456,8 @@ fun SettingsScreen() {
                     .clip(panelShape)
                     .background(Color(0x14FFFFFF))
                     .border(1.dp, Color(0x1FFFFFFF), panelShape)
-                    .focusProperties { right = contentEntry }
+                    // Nach rechts erst, wenn der Inhalt zur Auswahl passt: Sonst würde er unter dem Fokus ausgetauscht.
+                    .focusProperties { right = if (shownCategory == category) contentEntry else FocusRequester.Cancel }
                     .verticalScroll(rememberScrollState())
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -461,10 +469,12 @@ fun SettingsScreen() {
                         selected = entry == category,
                         onSelect = { category = entry },
                         onEnter = {
-                            try {
-                                contentEntry.requestFocus()
-                            } catch (e: Exception) {
-                                // noch nicht im Baum
+                            if (shownCategory == category) {
+                                try {
+                                    contentEntry.requestFocus()
+                                } catch (e: Exception) {
+                                    // noch nicht im Baum
+                                }
                             }
                         },
                         modifier = Modifier.focusRequester(categoryFocus.getValue(entry)),
@@ -483,7 +493,7 @@ fun SettingsScreen() {
                     .focusProperties { left = categoryFocus.getValue(category) }
                     .focusGroup(),
             ) {
-                key(category) {
+                key(shownCategory) {
                     val shown = remember { Animatable(if (Motion.enabled) 0f else 1f) }
                     LaunchedEffect(Unit) {
                         if (shown.value < 1f) shown.animateTo(1f, Motion.tween(180, Motion.decelerate))
@@ -504,7 +514,7 @@ fun SettingsScreen() {
                                 Text(category.blurb, style = Type.meta, color = Pal.TextDim)
                             }
                         }
-                        when (category) {
+                        when (shownCategory) {
                             SettingsCategory.General -> {
                                 settingsSection("Oberfläche & Design")
                                 item {

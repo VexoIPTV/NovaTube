@@ -3,13 +3,14 @@
 YouTube-Client nur für **Android TV** (Kotlin, Jetpack Compose, Media3/ExoPlayer, NewPipeExtractor).
 Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
 
-> **Stand (2.0.10):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
+> **Stand (2.0.11):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
 > (Startseite nach dem Verlauf, automatische Qualität, Kanal-Gruppen, Kapitel mit Vorschaubildern, Warteschlange, Fehlerprotokoll, Reihe „Ähnliche Videos“ im Player, Weiterschauen auf dem Startbildschirm, Menü bei langem OK, Profile und PIN, Kommentare, Abo-Import, Hintergrund-Wiedergabe, automatische Bildrate,
 > Handy-Fernbedienung, Auto-Update, DeArrow-Bilder).
 > Rechne mit Fehlerbehebung nach den ersten Tests auf dem Gerät.
 
 ## Funktionen
 
+- **Flottere Steuerung (2.0.11):** Scrollen und Fokus-Vergrößerung sind straffer eingestellt (vorher liefen die Listen dem Fokus hinterher). Die Startseite berechnet beim Durchklicken nicht mehr alle sichtbaren Karten neu, die Einstellungen tauschen den rechten Bereich erst, wenn die Auswahl kurz stillsteht, und das Vorladen der Videoinfos läuft mit niedrigerer Priorität und erst nach 0,7 s Ruhe.
 - **Schnellerer Start (2.0.10):** Ein Baseline-Profil sagt dem Gerät vorab, welche Teile der App beim Start und beim ersten Scrollen gebraucht werden. Dadurch wird der Code früher übersetzt, und die App startet und scrollt gerade auf schwachen Boxen flüssiger. Dazu läuft bei jedem Push ein Testlauf auf simulierten Android-Geräten (7 und 11), der Bildschirmfotos und Logcat als Artefakt ablegt.
 - **Karte wächst zum Video (2.0.9):** Beim Öffnen eines Videos wächst das Vorschaubild der Karte weich auf Vollbild und geht in den Player über (bei „Reduziert“ nur Einblenden, bei „Aus“ nichts).
 - **Ruckel-Messung (2.0.9):** Die App misst pro Bildschirm, wie viele Bilder langsam oder ruckelnd waren. Die Zahlen stehen in Einstellungen → Fehlerprotokoll unter „Ruckeln seit dem App-Start“ (auch am Handy in der Protokoll-Datei).

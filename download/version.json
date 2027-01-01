@@ -1,5 +1,5 @@
 {
-  "versionCode": 33,
-  "versionName": "2.0.10",
-  "notes": "Schnellerer Start durch Vorab-Optimierung (Baseline-Profil), Testlauf auf simulierten Geraeten in der Pruefung"
+  "versionCode": 34,
+  "versionName": "2.0.11",
+  "notes": "Flottere Steuerung: schnelleres Scrollen und Fokus, Startseite und Einstellungen bauen weniger neu auf, Vorladen bremst nicht mehr"
 }

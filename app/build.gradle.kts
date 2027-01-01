@@ -14,8 +14,8 @@ android {
         applicationId = "app.novatube.tv"
         minSdk = 23
         targetSdk = 35
-        versionCode = 32
-        versionName = "2.0.9"
+        versionCode = 33
+        versionName = "2.0.10"
     }
 
     buildTypes {
@@ -76,6 +76,9 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    // Spielt das Baseline-Profil (src/main/baseline-prof.txt) beim ersten Start ein. Bei Sideload nötig,
+    // weil Google Play das Profil sonst nicht verteilt.
+    implementation(libs.androidx.profileinstaller)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

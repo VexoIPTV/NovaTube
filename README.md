@@ -3,13 +3,14 @@
 YouTube-Client nur für **Android TV** (Kotlin, Jetpack Compose, Media3/ExoPlayer, NewPipeExtractor).
 Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
 
-> **Stand (2.0.9):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
+> **Stand (2.0.10):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
 > (Startseite nach dem Verlauf, automatische Qualität, Kanal-Gruppen, Kapitel mit Vorschaubildern, Warteschlange, Fehlerprotokoll, Reihe „Ähnliche Videos“ im Player, Weiterschauen auf dem Startbildschirm, Menü bei langem OK, Profile und PIN, Kommentare, Abo-Import, Hintergrund-Wiedergabe, automatische Bildrate,
 > Handy-Fernbedienung, Auto-Update, DeArrow-Bilder).
 > Rechne mit Fehlerbehebung nach den ersten Tests auf dem Gerät.
 
 ## Funktionen
 
+- **Schnellerer Start (2.0.10):** Ein Baseline-Profil sagt dem Gerät vorab, welche Teile der App beim Start und beim ersten Scrollen gebraucht werden. Dadurch wird der Code früher übersetzt, und die App startet und scrollt gerade auf schwachen Boxen flüssiger. Dazu läuft bei jedem Push ein Testlauf auf simulierten Android-Geräten (7 und 11), der Bildschirmfotos und Logcat als Artefakt ablegt.
 - **Karte wächst zum Video (2.0.9):** Beim Öffnen eines Videos wächst das Vorschaubild der Karte weich auf Vollbild und geht in den Player über (bei „Reduziert“ nur Einblenden, bei „Aus“ nichts).
 - **Ruckel-Messung (2.0.9):** Die App misst pro Bildschirm, wie viele Bilder langsam oder ruckelnd waren. Die Zahlen stehen in Einstellungen → Fehlerprotokoll unter „Ruckeln seit dem App-Start“ (auch am Handy in der Protokoll-Datei).
 - **Gegen die YouTube-Sperre (2.0.8):** Meldet YouTube „Anmelden, um zu bestätigen, dass du kein Bot bist“, erklärt die App die IP-Sperre verständlich, probiert im Automatik-Modus einmal die andere Adressart (IPv6, falls vorhanden), lädt in der Sperre nichts mehr auf Verdacht vor und lädt sonst nur noch ein Video zugleich vor. In den Einstellungen unter „Netzwerk“ lässt sich die Adressart fest wählen.

@@ -1,5 +1,5 @@
 {
-  "versionCode": 32,
-  "versionName": "2.0.9",
-  "notes": "Karte waechst weich zum Video, Ruckel-Messung pro Bildschirm im Fehlerprotokoll"
+  "versionCode": 33,
+  "versionName": "2.0.10",
+  "notes": "Schnellerer Start durch Vorab-Optimierung (Baseline-Profil), Testlauf auf simulierten Geraeten in der Pruefung"
 }

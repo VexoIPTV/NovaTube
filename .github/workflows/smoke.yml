@@ -1,0 +1,87 @@
+name: Testlauf Emulator
+
+# Startet die Debug-App auf einem simulierten Android-Gerät und prüft, ob sie läuft, nicht abstürzt und sich mit dem
+# D-Pad bedienen lässt. Nach dem Lauf liegen Bildschirmfotos und Logcat als Artefakt am Lauf.
+# Dieser Ablauf ist unabhängig vom APK-Bau (build.yml) und veröffentlicht nichts.
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testlauf-emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  emulator:
+    name: Android ${{ matrix.android }} (API ${{ matrix.api }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      # Beide Android-Versionen laufen weiter, auch wenn eine fehlschlägt.
+      fail-fast: false
+      matrix:
+        include:
+          # Ältere Geräte (Absturzprobleme). Das x86-Image gibt es für API 24 sicher.
+          - api: 24
+            android: '7.0'
+            arch: x86
+          # Android 11, wie die Droidlogic-Box.
+          - api: 30
+            android: '11'
+            arch: x86_64
+    steps:
+      - name: Quelltext holen
+        uses: actions/checkout@v4
+
+      - name: Java 17 einrichten
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Gradle einrichten
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Wrapper und Skript ausführbar machen
+        run: chmod +x gradlew scripts/smoke.sh
+
+      - name: Debug-APK bauen
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: KVM für den Emulator freischalten
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Emulator starten und App testen
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          API_LEVEL: ${{ matrix.api }}
+        with:
+          api-level: ${{ matrix.api }}
+          arch: ${{ matrix.arch }}
+          target: google_apis
+          # Fernseher mit 1080p quer. Liefert das Profil etwas anderes, setzt das Skript die Größe selbst.
+          profile: tv_1080p
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash scripts/smoke.sh
+
+      - name: Bilder und Logcat hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Testlauf-API${{ matrix.api }}
+          path: |
+            shots/
+            logcat.txt
+            fehlerprotokoll.txt
+            bericht.txt
+          if-no-files-found: warn
+          retention-days: 14

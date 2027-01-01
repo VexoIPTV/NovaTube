@@ -1,0 +1,7 @@
+HSPLapp/novatube/**->**(**)**
+HSPLandroidx/compose/**->**(**)**
+HSPLandroidx/media3/**->**(**)**
+HSPLcoil/**->**(**)**
+HSPLokhttp3/**->**(**)**
+HSPLokio/**->**(**)**
+HSPLorg/schabi/newpipe/**->**(**)**

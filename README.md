@@ -3,13 +3,15 @@
 YouTube-Client nur für **Android TV** (Kotlin, Jetpack Compose, Media3/ExoPlayer, NewPipeExtractor).
 Kein Google-Konto, keine Werbung, Bedienung komplett mit der Fernbedienung.
 
-> **Stand (2.0.8):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
+> **Stand (2.0.9):** Der Build läuft über GitHub Actions. Auf einem echten Fernseher getestet ist vieles noch nicht
 > (Startseite nach dem Verlauf, automatische Qualität, Kanal-Gruppen, Kapitel mit Vorschaubildern, Warteschlange, Fehlerprotokoll, Reihe „Ähnliche Videos“ im Player, Weiterschauen auf dem Startbildschirm, Menü bei langem OK, Profile und PIN, Kommentare, Abo-Import, Hintergrund-Wiedergabe, automatische Bildrate,
 > Handy-Fernbedienung, Auto-Update, DeArrow-Bilder).
 > Rechne mit Fehlerbehebung nach den ersten Tests auf dem Gerät.
 
 ## Funktionen
 
+- **Karte wächst zum Video (2.0.9):** Beim Öffnen eines Videos wächst das Vorschaubild der Karte weich auf Vollbild und geht in den Player über (bei „Reduziert“ nur Einblenden, bei „Aus“ nichts).
+- **Ruckel-Messung (2.0.9):** Die App misst pro Bildschirm, wie viele Bilder langsam oder ruckelnd waren. Die Zahlen stehen in Einstellungen → Fehlerprotokoll unter „Ruckeln seit dem App-Start“ (auch am Handy in der Protokoll-Datei).
 - **Gegen die YouTube-Sperre (2.0.8):** Meldet YouTube „Anmelden, um zu bestätigen, dass du kein Bot bist“, erklärt die App die IP-Sperre verständlich, probiert im Automatik-Modus einmal die andere Adressart (IPv6, falls vorhanden), lädt in der Sperre nichts mehr auf Verdacht vor und lädt sonst nur noch ein Video zugleich vor. In den Einstellungen unter „Netzwerk“ lässt sich die Adressart fest wählen.
 - **Lesbares Fehlerprotokoll (2.0.7):** Die Anzeige in den Einstellungen zeigt vom letzten Eintrag den Fehlernamen, Version und Gerät, die ersten Aufrufzeilen und alle Zeilen aus dem eigenen Code, dazu die Liste der letzten Einträge. Vorher war nur das Ende der Datei zu sehen, und der Fehlername oben fehlte.
 - **Neue Einstellungen und neuer Player (2.0.6):** Die Einstellungen sind in acht Kategorien geteilt (Allgemein, Wiedergabe & Qualität, Audio & Untertitel, Inhalte & Startseite, Profile, Daten & Backup, Netzwerk & Fernbedienung, Über & Update): links die Liste, rechts die Zeilen der gewählten Kategorie, An/Aus als Schalter. Der Player zeigt unten eine Glasfläche mit Zeit, Restzeit, Kapitelnamen unter der Leiste, beschrifteten Tasten (Vorheriges, Zurück, Pause, Vor, Nächstes, Untertitel, Qualität, Tempo, Kanal, Vorschläge, Mehr), Uhrzeit oben rechts und einer Karte „Als Nächstes“.

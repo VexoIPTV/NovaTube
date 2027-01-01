@@ -1,5 +1,5 @@
 {
-  "versionCode": 31,
-  "versionName": "2.0.8",
-  "notes": "Bei der YouTube-Sperre (kein Bot) probiert die App IPv6, laedt nichts mehr auf Verdacht vor und erklaert die Sperre verstaendlich"
+  "versionCode": 32,
+  "versionName": "2.0.9",
+  "notes": "Karte waechst weich zum Video, Ruckel-Messung pro Bildschirm im Fehlerprotokoll"
 }

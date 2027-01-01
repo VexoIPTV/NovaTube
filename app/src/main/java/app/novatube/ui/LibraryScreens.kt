@@ -2,6 +2,7 @@ package app.novatube.ui
 
 import app.novatube.data.AddressOrder
 import app.novatube.data.CrashLog
+import app.novatube.data.JankBook
 import app.novatube.data.Net
 import androidx.compose.runtime.key
 import app.novatube.data.Profiles
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.border
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.rememberCoroutineScope
@@ -902,12 +904,12 @@ fun SettingsScreen() {
                                     SettingRow(
                                         title = "Fehlerprotokoll",
                                         subtitle = if (CrashLog.exists) {
-                                            CrashLog.sizeKb().toString() + " KB gespeichert. Am Handy lässt sich die ganze Datei öffnen (Handy-Fernbedienung)."
+                                            CrashLog.sizeKb().toString() + " KB gespeichert. Am Handy lässt sich die ganze Datei öffnen (Handy-Fernbedienung). Zeigt auch, wo die App ruckelt."
                                         } else {
-                                            "Noch nichts aufgezeichnet. Abstürze und Videos, die nicht abspielbar waren, landen hier."
+                                            "Noch nichts aufgezeichnet. Abstürze und Videos, die nicht abspielbar waren, landen hier. Zeigt auch, wo die App ruckelt."
                                         },
-                                        value = if (CrashLog.exists) "Anzeigen" else "Leer",
-                                        onClick = { if (CrashLog.exists) dialog = "log" },
+                                        value = "Anzeigen",
+                                        onClick = { dialog = "log" },
                                     )
                                 }
                                 item {
@@ -1032,12 +1034,32 @@ fun SettingsScreen() {
                 },
             )
             // Kurzfassung statt des Endes der Datei: So steht der Fehlername oben und ist auf dem Foto zu lesen.
-            Text("Letzter Eintrag", style = Type.button, color = Pal.Text)
-            Text(CrashLog.summary(), style = Type.meta, color = Pal.TextDim)
-            val earlier = CrashLog.headlines(6)
-            if (earlier.size > 1) {
-                Text("Alle Einträge (neuester unten)", style = Type.button, color = Pal.Text)
-                Text(earlier.joinToString("\n"), style = Type.meta, color = Pal.TextDim)
+            if (CrashLog.exists) {
+                Text("Letzter Eintrag", style = Type.button, color = Pal.Text)
+                Text(CrashLog.summary(), style = Type.meta, color = Pal.TextDim)
+                val earlier = CrashLog.headlines(6)
+                if (earlier.size > 1) {
+                    Text("Alle Einträge (neuester unten)", style = Type.button, color = Pal.Text)
+                    Text(earlier.joinToString("\n"), style = Type.meta, color = Pal.TextDim)
+                }
+            } else {
+                Text("Keine Abstürze oder Fehler aufgezeichnet.", style = Type.meta, color = Pal.TextDim)
+            }
+            // Ruckel-Messung (nur im Speicher, nicht im Protokoll). Beim Öffnen einmal gelesen, damit sich die Zeilen
+            // während des Ablesens nicht ändern. Fokussierbar, damit die Fernbedienung bis hierher scrollen kann.
+            val jank = remember { JankMeter.report() }
+            Column(Modifier.focusable(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Ruckeln seit dem App-Start", style = Type.button, color = Pal.Text)
+                if (jank.isEmpty()) {
+                    Text(
+                        "Noch zu wenig Daten. Die App eine Weile benutzen und erneut öffnen.",
+                        style = Type.meta,
+                        color = Pal.TextDim,
+                    )
+                } else {
+                    Text(JankBook.LEGEND, style = Type.meta, color = Pal.TextDim)
+                    Text(jank.joinToString("\n"), style = Type.meta, color = Pal.TextDim)
+                }
             }
         }
         else -> Unit

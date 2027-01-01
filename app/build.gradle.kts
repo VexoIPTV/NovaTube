@@ -14,8 +14,8 @@ android {
         applicationId = "app.novatube.tv"
         minSdk = 23
         targetSdk = 35
-        versionCode = 31
-        versionName = "2.0.8"
+        versionCode = 32
+        versionName = "2.0.9"
     }
 
     buildTypes {

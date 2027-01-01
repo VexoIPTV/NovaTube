@@ -208,6 +208,17 @@ private fun NovaMain() {
     val current = stack.last()
     val context = LocalContext.current
 
+    // Ruckel-Messung: Name des Bildschirms, der gerade oben liegt (Anzeige im Fehlerprotokoll).
+    LaunchedEffect(current) {
+        JankMeter.screen = when (current) {
+            is Route.Main -> current.tab.title
+            is Route.Channel -> "Kanal"
+            is Route.Watch -> "Video"
+            is Route.Playlist -> "Einzelne Playlist"
+            else -> "Sonstiges"
+        }
+    }
+
     // Beim Start: Handy-Fernbedienung (falls an) starten und leise nach einem Update schauen.
     LaunchedEffect(Unit) {
         RemoteServer.sync()
@@ -494,6 +505,9 @@ private fun NovaMain() {
                 }
             }
         }
+
+        // Übergang „Karte wächst zum Video“: ganz oben über allen Ebenen.
+        HeroOverlay(watching = current is Route.Watch)
 
         val update = Updater.available
         if (update != null && Updater.announce && current is Route.Main) {

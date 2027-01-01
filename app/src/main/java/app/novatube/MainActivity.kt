@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import app.novatube.data.StartGuard
 import app.novatube.remote.RemoteBus
+import app.novatube.ui.JankMeter
 import app.novatube.ui.NovaRoot
 import app.novatube.ui.PipState
 import app.novatube.ui.NovaTheme
@@ -20,6 +21,17 @@ class MainActivity : ComponentActivity() {
                 NovaRoot()
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Ruckel-Messung läuft nur, solange die App im Vordergrund ist.
+        JankMeter.start()
+    }
+
+    override fun onPause() {
+        JankMeter.stop()
+        super.onPause()
     }
 
     override fun onStop() {

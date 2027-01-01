@@ -1,6 +1,8 @@
 package app.novatube.remote
 
 import app.novatube.data.CrashLog
+import app.novatube.data.JankBook
+import app.novatube.ui.JankMeter
 import app.novatube.data.SubsEnrich
 import app.novatube.data.SubsImport
 import android.net.Uri
@@ -228,7 +230,14 @@ object RemoteServer {
                     json(socket, "200 OK", JSONObject().put("ok", ok))
                 }
                 path == "/api/log" -> {
-                    val text = CrashLog.read().ifBlank { "Noch keine Einträge im Fehlerprotokoll." }
+                    // Die Ruckel-Messung (nur im Speicher) steht am Ende der Antwort, nicht in der Datei.
+                    val jank = JankMeter.report()
+                    val jankText = if (jank.isEmpty()) {
+                        ""
+                    } else {
+                        "\n--- Ruckeln seit dem App-Start ---\n" + JankBook.LEGEND + "\n" + jank.joinToString("\n") + "\n"
+                    }
+                    val text = CrashLog.read().ifBlank { "Noch keine Einträge im Fehlerprotokoll." } + jankText
                     respond(socket, "200 OK", "text/plain; charset=utf-8", text.toByteArray(Charsets.UTF_8))
                 }
                 path == "/api/import-subs" && request.method == "POST" -> {

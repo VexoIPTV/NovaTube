@@ -692,6 +692,16 @@ fun WatchScreen(
     }
     val entryDone by remember { derivedStateOf { entry.value >= 1f } }
 
+    // Übergang „Karte wächst zum Video“: darf ausblenden, sobald das Video läuft (erstes Bild da) oder ein Fehler
+    // dasteht. Beim Laden der Videoinfos ist das Video noch nicht bereit, auch wenn es nicht puffert.
+    // Ohne laufenden Übergang tut das nichts.
+    LaunchedEffect(isPlaying, error) {
+        if (isPlaying || error != null) {
+            delay(120)
+            HeroTransition.finish()
+        }
+    }
+
     Box(
         Modifier
             .fillMaxSize()

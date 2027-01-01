@@ -32,6 +32,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -57,6 +59,9 @@ fun VideoCard(
     var focused by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     val shown = rememberShown(video)
+    // Position des Vorschaubildes im Fenster für den Übergang „Karte wächst zum Video“: nur die Koordinaten merken
+    // (kein Zustand, kein Neuzeichnen), gemessen wird erst beim Klick.
+    val heroSpot = remember { arrayOfNulls<LayoutCoordinates>(1) }
     // Nur dort markieren, wo kein eigener Fortschritt gezeigt wird (nicht im Verlauf und nicht in „Weiter ansehen“).
     val watched = progress <= 0f && Store.watchedMode != 2 && Store.isWatched(video.id)
     LaunchedEffect(focused, video.url) {
@@ -67,7 +72,11 @@ fun VideoCard(
     }
     Column(modifier) {
         Focusable(
-            onClick = onClick,
+            onClick = {
+                // Erst den Übergang starten (merkt Position und Bild der Karte), dann das Video öffnen.
+                HeroTransition.startFrom(heroSpot[0], shown.thumbnail)
+                onClick()
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
@@ -81,7 +90,10 @@ fun VideoCard(
         ) { _ ->
             Thumb(
                 shown.thumbnail,
-                Modifier.fillMaxSize().alpha(if (!watched) 1f else if (focused) 0.85f else 0.5f),
+                Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { heroSpot[0] = it }
+                    .alpha(if (!watched) 1f else if (focused) 0.85f else 0.5f),
             )
             val label = if (watched) "GESEHEN" else badge
             if (label != null) {
